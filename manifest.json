@@ -37,6 +37,18 @@
     },
     "追影": {
       "py_file": "追影.py"
+    },
+    "动漫共和国": {
+      "py_file": "动漫共和国.py"
+    },
+    "大师兄": {
+      "py_file": "大师兄.py"
+    },
+    "影探4K_修复版": {
+      "py_file": "影探4K_修复版.py"
+    },
+    "橘汁APP": {
+      "py_file": "橘汁APP.py"
     }
   },
   "new_site_defaults": {
