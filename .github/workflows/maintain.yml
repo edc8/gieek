@@ -1,0 +1,49 @@
+name: Maintain TVBox JS sources
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "js/**/*.js"
+      - "js/*.js"
+      - "manifest.json"
+      - "scripts/maintain.py"
+      - ".github/workflows/maintain.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tvbox-source-maintenance
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Maintain and validate YK.txt
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: main
+        run: python scripts/maintain.py
+      - name: Commit configuration and backup
+        run: |
+          if git diff --quiet -- YK.txt backup/; then
+            echo "No changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add YK.txt backup/
+          git commit -m "chore: maintain TVBox JS sources"
+          git push
