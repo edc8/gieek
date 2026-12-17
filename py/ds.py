@@ -145,7 +145,7 @@ class Spider(Spider):
         pass
 
     # 源站换域名只改这一行
-    host = 'https://www.xnhrsb.com/'
+    host = 'https://m.xnhrsb.com/'
 
     headers = {
         'User-Agent': 'Mozilla/5.0 (Linux; Android 10; Mobile) '
