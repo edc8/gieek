@@ -187,24 +187,7 @@
       "filterable": 0,
       "ext": ""
     },
-    {
-      "key": "py_zuiying",
-      "name": " zuiying",
-      "type": 3,
-      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/%20zuiying.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
-      "key": "py_jianpian_rule",
-      "name": "jianpian_rule",
-      "type": 3,
-      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/jianpian_rule.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    }
+ 
   ],
   "flags": [
     "youku",
