@@ -171,7 +171,7 @@
       "key": "jpyyz",
       "name": "✈️YK┃金牌影院┃py",
       "type": 3,
-      "api": "https://hex0.cc.cd/gkd/jpyyz.py",
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/jpyyz.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 0,
