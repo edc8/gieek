@@ -131,7 +131,7 @@
       "key": "nfys",
       "name": "✈️YK┃奈菲┃影视",
       "type": 3,
-      "api": "https://hex0.cc.cd/gkd/nfys.py",
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/nfys.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1,
