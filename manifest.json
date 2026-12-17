@@ -24,7 +24,7 @@
       "py_file": "boju.py"
     },
     "zuiying": {
-      "py_file": "zuiying.py"
+      "py_file": " zuiying.py"
     },
     "duoduo": {
       "py_file": "duoduo.py"
@@ -42,4 +42,4 @@
     "quickSearch": 1,
     "filterable": 1
   }
-}
+}\n
