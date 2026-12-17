@@ -11,9 +11,10 @@ MANIFEST = ROOT / "manifest.json"
 PY_DIR = ROOT / "py"
 BACKUP_DIR = ROOT / "backup"
 
-def slug(value):
-    value = re.sub(r"[^A-Za-z0-9_-]+", "_", value.strip()).strip("_")
-    return value or "unnamed"
+def display_name(filename_stem):
+    # 文件名作为 key；展示名统一为 ✈️YK┃名称┃资源。
+    label = filename_stem[:-2] if filename_stem.endswith("资源") else filename_stem
+    return "✈️YK┃" + (label or filename_stem) + "┃资源"
 
 def main():
     config = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
@@ -69,14 +70,12 @@ def main():
 
         if any(isinstance(s, dict) and s.get("api") == url for s in sites):
             continue
-        base_key = "py_" + slug(source.stem)
-        key, suffix = base_key, 2
-        while key in by_key:
-            key = base_key + "_" + str(suffix)
-            suffix += 1
+        key = source.stem
+        if key in by_key:
+            raise SystemExit("新 Python 文件名与现有站点 key 冲突，请先建立 manifest 映射: " + key)
         site = {
             "key": key,
-            "name": source.stem,
+            "name": display_name(source.stem),
             "type": int(defaults.get("type", 3)),
             "api": url,
             "searchable": int(defaults.get("searchable", 1)),
