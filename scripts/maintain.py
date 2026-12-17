@@ -19,6 +19,7 @@ def slug(value):
 
 def display_name(filename_stem):
     # 文件名作为 key；展示名统一为 ✈️YK┃名称┃资源。
+    filename_stem = filename_stem.strip()
     label = filename_stem[:-2] if filename_stem.endswith("资源") else filename_stem
     return "✈️YK┃" + (label or filename_stem) + "┃资源"
 
