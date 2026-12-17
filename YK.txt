@@ -181,7 +181,7 @@
       "key": "zuiying",
       "name": "✈️YK┃zuiying┃资源",
       "type": 3,
-      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/%20zuiying.py",
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/zuiying.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
