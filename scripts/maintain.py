@@ -38,7 +38,9 @@ def main():
     def raw_url(rel):
         return "https://raw.githubusercontent.com/" + repo + "/" + branch + "/py/" + quote(rel, safe="/")
 
-    # Apply explicit mappings first. Missing files never remove or damage an old source.
+    # Apply explicit mappings. Missing mapped files remove their generated site entries.
+    # Keep the manifest mapping as a tombstone so re-uploading the same filename restores the site.
+    defaults = manifest.get("new_site_defaults", {})
     for site_key, rule in mappings.items():
         py_file = (rule or {}).get("py_file")
         if not py_file:
@@ -47,16 +49,31 @@ def main():
         if rel.is_absolute() or ".." in rel.parts:
             raise SystemExit("manifest 中存在不安全路径: " + py_file)
         source = PY_DIR / rel
-        if not source.is_file():
-            print("[保留旧源] " + site_key + "：缺少 py/" + rel.as_posix())
-            continue
         site = by_key.get(site_key)
-        if site is None:
-            print("[跳过映射] 不存在的站点 key: " + site_key)
+        if not source.is_file():
+            if site is not None:
+                sites.remove(site)
+                by_key.pop(site_key, None)
+                print("[删除已失效站点] " + site_key + "：py/" + rel.as_posix() + " 不存在")
             continue
-        site["api"] = raw_url(rel.as_posix())
+        if site is None:
+            site = {
+                "key": site_key,
+                "name": display_name(Path(py_file).stem),
+                "type": int(defaults.get("type", 3)),
+                "api": raw_url(rel.as_posix()),
+                "searchable": int(defaults.get("searchable", 1)),
+                "quickSearch": int(defaults.get("quickSearch", 1)),
+                "filterable": int(defaults.get("filterable", 1))
+            }
+            sites.append(site)
+            by_key[site_key] = site
+            print("[恢复映射站点] " + site_key + " <= py/" + rel.as_posix())
+        else:
+            site["api"] = raw_url(rel.as_posix())
+            print("[映射替换] " + site_key + " <= py/" + rel.as_posix())
         mapped_files.add(rel.as_posix())
-        print("[映射替换] " + site_key + " <= py/" + rel.as_posix())
+
 
     defaults = manifest.get("new_site_defaults", {})
     uploaded = sorted(p for p in PY_DIR.rglob("*.py") if p.is_file()) if PY_DIR.exists() else []
@@ -70,8 +87,9 @@ def main():
         matched_key = next((k for k in by_key if str(k).casefold() == normalize_stem(source.stem).casefold()), None)
         if matched_key:
             by_key[matched_key]["api"] = url
+            mappings[matched_key] = {"py_file": rel}
             mapped_files.add(rel)
-            print("[文件名匹配替换] " + matched_key + " <= py/" + rel)
+            print("[文件名匹配替换并登记映射] " + matched_key + " <= py/" + rel)
             continue
 
         if any(isinstance(s, dict) and s.get("api") == url for s in sites):
@@ -90,8 +108,29 @@ def main():
         }
         sites.append(site)
         by_key[key] = site
-        print("[新增 Python 源] " + key + " <= py/" + rel)
+        mappings[key] = {"py_file": rel}
+        print("[新增 Python 源并登记映射] " + key + " <= py/" + rel)
 
+
+    # Remove stale entries that still point into py/ although the file was deleted.
+    raw_prefix = "https://raw.githubusercontent.com/" + repo + "/" + branch + "/py/"
+    kept_sites = []
+    for item in sites:
+        api = item.get("api", "") if isinstance(item, dict) else ""
+        if isinstance(api, str) and api.startswith(raw_prefix):
+            encoded_rel = api[len(raw_prefix):]
+            from urllib.parse import unquote
+            rel_path = unquote(encoded_rel)
+            if not (PY_DIR / rel_path).is_file():
+                print("[清理已删除文件对应配置] " + str(item.get("key", "")) + " -> " + rel_path)
+                by_key.pop(str(item.get("key", "")), None)
+                continue
+        kept_sites.append(item)
+    sites[:] = kept_sites
+
+    # Persist automatic mappings so later deletions can be reflected in YK.txt.
+    manifest["site_mappings"] = mappings
+    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
 
     # Remove legacy duplicates created by older versions (for example py_zuiying)
     # only when the canonical site exists and points to this exact uploaded file.
