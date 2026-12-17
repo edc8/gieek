@@ -1,18 +1,17 @@
-# YK.txt JS 自动维护
+# YK.txt Python 采集源自动维护
 
-## 日常使用
-1. 把新的 .js 文件上传到仓库的 js/ 目录（可放子目录）。
-2. 推送后 GitHub Actions 自动运行。
-3. 如果 JS 文件名（不含扩展名）与原站点 key 完全相同，会自动替换该站点的 api。例如 dushi.js 替换 dushi，量子资源.js 替换 量子资源。
-4. 文件名没有匹配到旧站点时，会作为新站点追加到 YK.txt；同一 Raw URL 不会重复添加。
-5. 如果新 JS 文件名与旧站点 key 不同，可在 manifest.json 对应站点的 js_file 中填写文件相对路径；未明确绑定时绝不猜测替换对象。
-6. 映射文件缺失时保留旧配置，不自动删除站点。
+## 上传方式
+把新的 Python 采集源文件（.py）上传到仓库根目录的 py/ 文件夹，可放在子目录。上传后 GitHub Actions 自动执行，无需本机运行脚本。
 
-## 固定订阅地址
+## 自动规则
+1. 已有 8 个 Python 站点建立映射：dushi、netflixgc、nfys、boju、zuiying、duoduo、jpyyz、dmh。
+2. 映射文件名按原配置 API 的文件名设置：ds.py、netflixgc_spider.py、nfys.py、boju.py、zuiying.py、duoduo.py、jpyyz.py、dmh.py。
+3. 上传映射文件后，自动把对应站点 api 改为本仓库 py/ 下的 Raw 地址。
+4. 其他未匹配的 .py 文件自动作为新 Python 站点追加到 YK.txt。
+5. 若上传文件名与某个旧站点 key 完全相同，也会精确替换该站点。
+6. 文件缺失时保留旧接口，不删除旧站点；不执行或改写 Python 文件内容。
+
+## 原订阅地址保持不变
 https://raw.githubusercontent.com/edc8/gieek/main/YK.txt
 
-## 说明
-- JS 文件不会被解析、改写或执行，api 直接指向 GitHub Raw 文件。
-- 修改 YK.txt 前会备份到 backup/。
-- 保留 wallpaper、logo、warningText、spider、parses、flags 和原站点其他字段。
-- 上传 JS 或修改维护脚本/映射时自动运行；另每 6 小时定时运行。
+修改 YK.txt 前会自动备份到 backup/。wallpaper、logo、warningText、spider、parses、flags 和其他原配置均保留。
