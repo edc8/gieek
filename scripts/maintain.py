@@ -47,6 +47,14 @@ def main():
         rel = source.relative_to(JS_DIR).as_posix()
         if rel in mapped_files:
             continue
+        # Exact filename-to-site-key match is safe and requires no manual manifest edit.
+        matched_key = next((k for k in mappings if str(k).casefold() == source.stem.casefold()), None)
+        if matched_key and matched_key in by_key:
+            raw_url = "https://raw.githubusercontent.com/" + repo + "/" + branch + "/js/" + quote(rel, safe="/")
+            by_key[matched_key]["api"] = raw_url
+            mapped_files.add(rel)
+            print("[按文件名精确替换] " + matched_key + " <= js/" + rel)
+            continue
         raw_url = "https://raw.githubusercontent.com/" + repo + "/" + branch + "/js/" + quote(rel, safe="/")
         if any(isinstance(s, dict) and s.get("api") == raw_url for s in sites):
             continue
