@@ -151,7 +151,7 @@
       "key": "zuiying",
       "name": "✈️YK┃追影┃py",
       "type": 3,
-      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/zuiying.py",
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/%20zuiying.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1,
@@ -186,6 +186,24 @@
       "quickSearch": 1,
       "filterable": 0,
       "ext": ""
+    },
+    {
+      "key": "jianpian_rule",
+      "name": "✈️YK┃jianpian_rule┃资源",
+      "type": 3,
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/jianpian_rule.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "量子资源网",
+      "name": "✈️YK┃量子资源网┃资源",
+      "type": 3,
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/%E9%87%8F%E5%AD%90%E8%B5%84%E6%BA%90%E7%BD%91.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
     }
   ],
   "flags": [
