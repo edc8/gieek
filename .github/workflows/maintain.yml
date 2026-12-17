@@ -44,6 +44,6 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add YK.txt backup/
+          git add YK.txt manifest.json backup/
           git commit -m "chore: maintain TVBox Python sources"
           git push
