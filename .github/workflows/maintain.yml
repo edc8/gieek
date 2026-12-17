@@ -1,11 +1,11 @@
-name: Maintain TVBox JS sources
+name: Maintain TVBox Python sources
 
 on:
   push:
     branches: [main]
     paths:
-      - "js/**/*.js"
-      - "js/*.js"
+      - "py/**/*.py"
+      - "py/*.py"
       - "manifest.json"
       - "scripts/maintain.py"
       - ".github/workflows/maintain.yml"
@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: tvbox-source-maintenance
+  group: tvbox-python-source-maintenance
   cancel-in-progress: false
 
 jobs:
@@ -45,5 +45,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add YK.txt backup/
-          git commit -m "chore: maintain TVBox JS sources"
+          git commit -m "chore: maintain TVBox Python sources"
           git push
