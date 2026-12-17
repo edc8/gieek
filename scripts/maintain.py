@@ -59,9 +59,9 @@ def main():
             continue
         url = raw_url(rel)
 
-        # Exact key match can replace an old site without an extra manifest entry.
-        matched_key = next((k for k in mappings if str(k).casefold() == source.stem.casefold()), None)
-        if matched_key and matched_key in by_key:
+        # Match an existing site by key first; never create py_<name> beside it.
+        matched_key = next((k for k in by_key if str(k).casefold() == source.stem.casefold()), None)
+        if matched_key:
             by_key[matched_key]["api"] = url
             mapped_files.add(rel)
             print("[文件名匹配替换] " + matched_key + " <= py/" + rel)
@@ -86,6 +86,28 @@ def main():
         sites.append(site)
         by_key[key] = site
         print("[新增 Python 源] " + key + " <= py/" + rel)
+
+
+    # Remove legacy duplicates created by older versions (for example py_zuiying)
+    # only when the canonical site exists and points to this exact uploaded file.
+    for rel in sorted(mapped_files):
+        stem = Path(rel).stem
+        canonical_key = next((k for k in by_key if str(k).casefold() == stem.casefold()), None)
+        if not canonical_key:
+            continue
+        canonical_url = raw_url(rel)
+        kept = []
+        for item in sites:
+            if item is by_key[canonical_key]:
+                kept.append(item)
+                continue
+            item_key = str(item.get("key", "")) if isinstance(item, dict) else ""
+            if isinstance(item, dict) and item_key.casefold() == ("py_" + slug(stem)).casefold() and item.get("api") == canonical_url:
+                print("[清理历史重复站点] " + item_key + "（归并到 " + canonical_key + "）")
+                by_key.pop(item_key, None)
+                continue
+            kept.append(item)
+        sites[:] = kept
 
     output = json.dumps(config, ensure_ascii=False, indent=2) + "\n"
     json.loads(output)
