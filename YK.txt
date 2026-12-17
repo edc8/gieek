@@ -121,7 +121,7 @@
       "key": "netflixgc",
       "name": "✈️YK┃奈飞┃工厂",
       "type": 3,
-      "api": "https://hex0.cc.cd/gkd/netflixgc_spider.py",
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/netflixgc_spider.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1,
