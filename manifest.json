@@ -1,39 +1,39 @@
 {
-  "version": 1,
-  "description": "仅在明确填写 js_file 后替换旧站点；未绑定的 JS 自动新增为独立站点。",
+  "version": 2,
+  "description": "以 py/ 中的 Python 采集源自动维护 YK.txt；按文件映射替换旧站点，未匹配文件新增站点。",
   "site_mappings": {
     "YK独播JS": {
-      "js_file": null
+      "py_file": null
     },
     "荐片": {
-      "js_file": null
+      "py_file": null
     },
     "量子资源": {
-      "js_file": null
+      "py_file": null
     },
     "dushi": {
-      "js_file": null
+      "py_file": "ds.py"
     },
     "netflixgc": {
-      "js_file": null
+      "py_file": "netflixgc_spider.py"
     },
     "nfys": {
-      "js_file": null
+      "py_file": "nfys.py"
     },
     "boju": {
-      "js_file": null
+      "py_file": "boju.py"
     },
     "zuiying": {
-      "js_file": null
+      "py_file": "zuiying.py"
     },
     "duoduo": {
-      "js_file": null
+      "py_file": "duoduo.py"
     },
     "jpyyz": {
-      "js_file": null
+      "py_file": "jpyyz.py"
     },
     "dmh": {
-      "js_file": null
+      "py_file": "dmh.py"
     }
   },
   "new_site_defaults": {
