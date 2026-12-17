@@ -34,6 +34,9 @@
     },
     "dmh": {
       "py_file": "dmh.py"
+    },
+    "追影": {
+      "py_file": "追影.py"
     }
   },
   "new_site_defaults": {
