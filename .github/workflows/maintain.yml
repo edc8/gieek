@@ -38,7 +38,7 @@ jobs:
         run: python scripts/maintain.py
       - name: Commit configuration and backup
         run: |
-          if git diff --quiet -- YK.txt backup/; then
+          if git diff --quiet -- YK.txt manifest.json backup/; then
             echo "No changes."
             exit 0
           fi
