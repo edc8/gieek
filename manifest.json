@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "description": "仅在明确填写 js_file 后替换旧站点；未绑定的 JS 自动新增为独立站点。",
+  "site_mappings": {
+    "YK独播JS": {
+      "js_file": null
+    },
+    "荐片": {
+      "js_file": null
+    },
+    "量子资源": {
+      "js_file": null
+    },
+    "dushi": {
+      "js_file": null
+    },
+    "netflixgc": {
+      "js_file": null
+    },
+    "nfys": {
+      "js_file": null
+    },
+    "boju": {
+      "js_file": null
+    },
+    "zuiying": {
+      "js_file": null
+    },
+    "duoduo": {
+      "js_file": null
+    },
+    "jpyyz": {
+      "js_file": null
+    },
+    "dmh": {
+      "js_file": null
+    }
+  },
+  "new_site_defaults": {
+    "type": 3,
+    "searchable": 1,
+    "quickSearch": 1,
+    "filterable": 1
+  }
+}\n
