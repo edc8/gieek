@@ -131,7 +131,7 @@ def main():
 
     # Persist automatic mappings so later deletions can be reflected in YK.txt.
     manifest["site_mappings"] = mappings
-    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     # Remove legacy duplicates created by older versions (for example py_zuiying)
     # only when the canonical site exists and points to this exact uploaded file.
