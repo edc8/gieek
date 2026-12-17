@@ -11,6 +11,12 @@ MANIFEST = ROOT / "manifest.json"
 PY_DIR = ROOT / "py"
 BACKUP_DIR = ROOT / "backup"
 
+def normalize_stem(filename_stem):
+    return filename_stem.strip()
+
+def slug(value):
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", value.strip()).strip("_") or "unnamed"
+
 def display_name(filename_stem):
     # 文件名作为 key；展示名统一为 ✈️YK┃名称┃资源。
     label = filename_stem[:-2] if filename_stem.endswith("资源") else filename_stem
@@ -61,7 +67,7 @@ def main():
         url = raw_url(rel)
 
         # Match an existing site by key first; never create py_<name> beside it.
-        matched_key = next((k for k in by_key if str(k).casefold() == source.stem.casefold()), None)
+        matched_key = next((k for k in by_key if str(k).casefold() == normalize_stem(source.stem).casefold()), None)
         if matched_key:
             by_key[matched_key]["api"] = url
             mapped_files.add(rel)
@@ -70,7 +76,7 @@ def main():
 
         if any(isinstance(s, dict) and s.get("api") == url for s in sites):
             continue
-        key = source.stem
+        key = normalize_stem(source.stem)
         if key in by_key:
             raise SystemExit("新 Python 文件名与现有站点 key 冲突，请先建立 manifest 映射: " + key)
         site = {
@@ -90,7 +96,7 @@ def main():
     # Remove legacy duplicates created by older versions (for example py_zuiying)
     # only when the canonical site exists and points to this exact uploaded file.
     for rel in sorted(mapped_files):
-        stem = Path(rel).stem
+        stem = normalize_stem(Path(rel).stem)
         canonical_key = next((k for k in by_key if str(k).casefold() == stem.casefold()), None)
         if not canonical_key:
             continue
