@@ -161,7 +161,7 @@
       "key": "duoduo",
       "name": "✈️YK┃多多┃py",
       "type": 3,
-      "api": "https://hex0.cc.cd/gkd/duoduo.py",
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/duoduo.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1,
