@@ -1,0 +1,327 @@
+# -*- coding: utf-8 -*-
+# 9tvs.com 哩哩影视 - TVBox / OK影视 Python Spider
+# MacCMS-style HTML scraper; no third-party dependencies.
+import base64
+import html
+import json
+import re
+import time
+from html.parser import HTMLParser
+from urllib.parse import urlencode, urljoin, urlparse, parse_qs, unquote
+from urllib.request import Request, urlopen
+
+try:
+    from base.spider import Spider as _BaseSpider
+except Exception:
+    class _BaseSpider(object):
+        def init(self, extend=""): pass
+        def destroy(self): pass
+        def isVideoFormat(self, url): return False
+        def manualVideoCheck(self): return False
+        def action(self, action): return {}
+        def localProxy(self, param): return [404, "text/plain", ""]
+
+SITE = "https://www.9tvs.com"
+UA = "Mozilla/5.0 (Linux; Android 13; TVBox) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
+HEADERS = {
+    "User-Agent": UA,
+    "Referer": SITE + "/",
+    "Accept": "text/html,application/json,application/xhtml+xml,*/*",
+    "Accept-Language": "zh-CN,zh;q=0.9",
+}
+
+def clean(v):
+    v = html.unescape(str(v or ""))
+    v = re.sub(r"<[^>]+>", " ", v)
+    return re.sub(r"\s+", " ", v).strip()
+
+def absurl(u, base=SITE):
+    u = html.unescape(str(u or "")).strip()
+    if not u or u.startswith(("javascript:", "data:")):
+        return ""
+    if u.startswith("//"):
+        return "https:" + u
+    return urljoin(base.rstrip("/") + "/", u)
+
+class _PageParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links = []
+        self.images = []
+        self._a = None
+        self._title = False
+        self.title = ""
+        self.texts = []
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a":
+            self._a = {"href": a.get("href", ""), "title": a.get("title", ""), "text": ""}
+        elif tag == "img":
+            src = a.get("data-original") or a.get("data-src") or a.get("src") or ""
+            if src:
+                self.images.append((src, a.get("alt", ""), a.get("title", "")))
+        elif tag == "title":
+            self._title = True
+    def handle_endtag(self, tag):
+        if tag == "a" and self._a is not None:
+            self.links.append(self._a)
+            self._a = None
+        elif tag == "title":
+            self._title = False
+    def handle_data(self, data):
+        s = clean(data)
+        if not s:
+            return
+        self.texts.append(s)
+        if self._title:
+            self.title += s
+        if self._a is not None:
+            self._a["text"] += (" " if self._a["text"] else "") + s
+
+class Spider(_BaseSpider):
+    def __init__(self):
+        self.host = SITE
+        self.timeout = 12
+        self.cache = {}
+        self.classes = []
+
+    def getName(self):
+        return "哩哩影视"
+
+    def getDependence(self):
+        return ""
+
+    def init(self, extend=""):
+        cfg = {}
+        if isinstance(extend, dict):
+            cfg = extend
+        elif isinstance(extend, str) and extend.strip().startswith("{"):
+            try: cfg = json.loads(extend)
+            except Exception: cfg = {}
+        host = str(cfg.get("site") or cfg.get("host") or SITE).strip().rstrip("/")
+        if not host.startswith("http"):
+            host = "https://" + host
+        self.host = host
+        self.cache = {}
+        self.classes = []
+        return None
+
+    def destroy(self):
+        self.cache = {}
+        return None
+
+    def isVideoFormat(self, url):
+        u = str(url or "").lower()
+        return any(x in u for x in (".m3u8", ".mp4", ".m4v", ".flv")) or u.startswith("http")
+
+    def manualVideoCheck(self):
+        return False
+
+    def action(self, action):
+        return {}
+
+    def _get(self, url, referer=None):
+        url = absurl(url, self.host)
+        now = time.time()
+        hit = self.cache.get(url)
+        if hit and now - hit[0] < 20:
+            return hit[1]
+        headers = dict(HEADERS)
+        headers["Referer"] = referer or self.host + "/"
+        try:
+            req = Request(url, headers=headers)
+            try:
+                import ssl
+                ctx = ssl._create_unverified_context()
+                resp = urlopen(req, timeout=self.timeout, context=ctx)
+            except Exception:
+                resp = urlopen(req, timeout=self.timeout)
+            raw = resp.read()
+            enc = ""
+            try: enc = resp.headers.get_content_charset() or ""
+            except Exception: pass
+            try: resp.close()
+            except Exception: pass
+            text = raw.decode(enc or "utf-8", "ignore")
+            if len(self.cache) > 120:
+                self.cache = {}
+            self.cache[url] = (now, text)
+            return text
+        except Exception:
+            return ""
+
+    def _parse(self, url):
+        p = _PageParser()
+        try: p.feed(self._get(url))
+        except Exception: pass
+        return p
+
+    def _classes(self):
+        if self.classes:
+            return self.classes
+        out = [{"type_id": "home", "type_name": "推荐"}]
+        page = self._parse(self.host + "/")
+        seen = set()
+        for a in page.links:
+            href = absurl(a.get("href"), self.host)
+            m = re.search(r"/(?:index\.php/)?vod/(?:type|show)/id/(\d+)", href)
+            name = clean(a.get("text") or a.get("title"))
+            if m and name and m.group(1) not in seen:
+                seen.add(m.group(1))
+                out.append({"type_id": m.group(1), "type_name": name[:20]})
+        # Known category entry points on the site's MacCMS-style navigation.
+        if len(out) == 1:
+            out.extend([
+                {"type_id": "1", "type_name": "电影"},
+                {"type_id": "2", "type_name": "连续剧"},
+                {"type_id": "3", "type_name": "综艺"},
+                {"type_id": "4", "type_name": "动漫"},
+            ])
+        self.classes = out
+        return out
+
+    def _cards(self, page, base):
+        result, seen = [], set()
+        for a in page.links:
+            href = absurl(a.get("href"), base)
+            m = re.search(r"/(?:index\.php/)?vod/detail/id/(\d+)", href)
+            if not m or m.group(1) in seen:
+                continue
+            name = clean(a.get("title") or a.get("text"))
+            if not name:
+                continue
+            seen.add(m.group(1))
+            pic = ""
+            # Match an image whose URL or alt/title is associated with the card.
+            for src, alt, title in page.images:
+                if name in (alt or "") or name in (title or ""):
+                    pic = absurl(src, base)
+                    break
+            result.append({
+                "vod_id": m.group(1), "vod_name": name,
+                "vod_pic": pic, "vod_remarks": "",
+                "vod_year": "", "vod_area": "", "vod_actor": "",
+                "vod_director": "", "vod_content": "", "vod_tag": ""
+            })
+        return result
+
+    def homeContent(self, filter):
+        url = self.host + "/"
+        page = self._parse(url)
+        return {"class": self._classes(), "list": self._cards(page, url), "filters": {}}
+
+    def homeVideoContent(self):
+        return {"list": self.homeContent(False).get("list", [])[:20]}
+
+    def categoryContent(self, tid, pg, filter, extend):
+        page_no = max(1, int(pg or 1))
+        tid = str(tid or "1")
+        if tid == "home":
+            return self.homeVideoContent()
+        url = self.host + "/index.php/vod/type/id/%s/page/%s.html" % (tid, page_no)
+        page = self._parse(url)
+        items = self._cards(page, url)
+        # Some MacCMS templates use /vod/show/id/{id}/page/{page}.html.
+        if not items:
+            url = self.host + "/index.php/vod/show/id/%s/page/%s.html" % (tid, page_no)
+            page = self._parse(url)
+            items = self._cards(page, url)
+        return {"page": page_no, "pagecount": page_no + 1 if items else page_no,
+                "limit": 30, "total": 9999 if items else 0, "list": items}
+
+    def searchContent(self, key, quick, pg="1"):
+        key = str(key or "").strip()
+        if not key:
+            return {"list": []}
+        page_no = max(1, int(pg or 1))
+        url = self.host + "/index.php/vod/search.html?" + urlencode({"wd": key, "page": page_no})
+        page = self._parse(url)
+        items = self._cards(page, url)
+        if not items:
+            url = self.host + "/index.php/vod/search/wd/%s/page/%s.html" % (urlencode({"x": key})[2:], page_no)
+            page = self._parse(url)
+            items = self._cards(page, url)
+        return {"list": items, "page": page_no, "pagecount": page_no + 1 if items else page_no,
+                "limit": 30, "total": 9999 if items else 0}
+
+    def detailContent(self, ids):
+        if isinstance(ids, (str, int)):
+            ids = [ids]
+        out = []
+        for vid in list(ids or [])[:5]:
+            url = self.host + "/index.php/vod/detail/id/%s.html" % str(vid)
+            page = self._parse(url)
+            title = page.title.replace(" - 哩哩影视 - 影视在线观看", "").strip()
+            if not title:
+                title = next((clean(a.get("text")) for a in page.links
+                              if "/vod/play/" in str(a.get("href")) and clean(a.get("text"))), str(vid))
+            play_map = {}
+            for a in page.links:
+                href = absurl(a.get("href"), url)
+                if "/vod/play/" not in href:
+                    continue
+                label = clean(a.get("text") or a.get("title")) or "播放"
+                play_map.setdefault(label, href)
+            # The detail page may expose player source links in its script.
+            raw = self._get(url)
+            for m in re.finditer(r'href=["\']([^"\']*/vod/play/[^"\']+)["\'][^>]*>(.*?)</a>', raw, re.I | re.S):
+                play_map.setdefault(clean(m.group(2)) or "播放", absurl(m.group(1), url))
+            froms, urls = [], []
+            for label, play_url in play_map.items():
+                p = self._get(play_url, referer=url)
+                source = self._extract_player(p, play_url)
+                if not source:
+                    continue
+                froms.append(label.replace("$", "_"))
+                urls.append(label + "$" + source)
+            if not urls:
+                continue
+            pic = ""
+            for src, alt, image_title in page.images:
+                if src:
+                    pic = absurl(src, url)
+                    break
+            vod = {
+                "vod_id": str(vid), "vod_name": title, "vod_pic": pic,
+                "vod_remarks": "", "vod_content": "来源：哩哩影视",
+                "vod_play_from": "$$$".join(froms),
+                "vod_play_url": "$$$".join(urls)
+            }
+            out.append(vod)
+        return {"list": out}
+
+    def _extract_player(self, page, referer):
+        # MacCMS player_aaaa JSON object; encrypt=1 is Base64, encrypt=2 is URL+Base64.
+        for pattern in (r"player_aaaa\s*=\s*({.*?})\s*;", r"player_data\s*=\s*({.*?})\s*;"):
+            m = re.search(pattern, page, re.S)
+            if not m:
+                continue
+            raw = m.group(1)
+            try:
+                data = json.loads(raw)
+            except Exception:
+                try:
+                    data = json.loads(raw.replace("\\/", "/").replace("&quot;", '"'))
+                except Exception:
+                    data = {}
+            if isinstance(data, dict):
+                value = str(data.get("url") or data.get("link") or "").strip()
+                enc = int(data.get("encrypt") or 0)
+                if value and enc in (1, 2):
+                    try:
+                        value = base64.b64decode(unquote(value)).decode("utf-8", "ignore")
+                        if enc == 2:
+                            value = unquote(value)
+                    except Exception:
+                        pass
+                if value:
+                    return absurl(value, referer)
+        # Fallback: common player URL assignments.
+        for pattern in (r'["\']url["\']\s*[:=]\s*["\']([^"\']+)["\']',
+                        r'(https?:\\?/\\?/[^"\'\s<>]+\.(?:m3u8|mp4)(?:\?[^"\'\s<>]*)?)'):
+            m = re.search(pattern, page, re.I)
+            if m:
+                value = m.group(1).replace("\\/", "/")
+                return absurl(value, referer)
+        # Keep the player page URL as a last resort for in-app web player handling.
+        return referer if "vod/play/" in referer else ""
