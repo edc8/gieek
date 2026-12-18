@@ -205,15 +205,6 @@
       "filterable": 1
     },
     {
-      "key": "影探4K_修复版",
-      "name": "✈️YK┃影探4K_修复版┃资源",
-      "type": 3,
-      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/%E5%BD%B1%E6%8E%A24K_%E4%BF%AE%E5%A4%8D%E7%89%88.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
       "key": "橘汁APP",
       "name": "✈️YK┃橘汁APP┃资源",
       "type": 3,
