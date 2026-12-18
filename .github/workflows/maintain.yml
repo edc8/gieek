@@ -64,7 +64,12 @@ jobs:
                       print("HTML head:", raw[:1200].replace("\\n", " "))
                       import re
                       print("detail href matches:", len(re.findall(r'/voddetail/\d+\.html', raw, re.I)))
-                      print("image tags:", len(re.findall(r'<img\\b', raw, re.I)))
+                      print("voddetail token count:", raw.lower().count("voddetail"))
+                      print("known title offset:", raw.find("寒夜怪谈"))
+                      for token in ("voddetail", "寒夜怪谈", "recommendation", "api.php", "ajax"):
+                          pos = raw.lower().find(token.lower())
+                          if pos >= 0: print("HTML context", token, raw[max(0,pos-300):pos+700].replace("\\n", " "))
+                      print("image tags:", len(re.findall(r'<img\b', raw, re.I)))
               except Exception as exc:
                   print("direct HTTP error:", repr(exc))
               raise SystemExit("FAIL: Feikuai homepage returned no video cards; diagnostics above")
