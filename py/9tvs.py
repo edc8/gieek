@@ -290,38 +290,69 @@ class Spider(_BaseSpider):
             out.append(vod)
         return {"list": out}
 
-    def _extract_player(self, page, referer):
-        # MacCMS player_aaaa JSON object; encrypt=1 is Base64, encrypt=2 is URL+Base64.
-        for pattern in (r"player_aaaa\s*=\s*({.*?})\s*;", r"player_data\s*=\s*({.*?})\s*;"):
-            m = re.search(pattern, page, re.S)
-            if not m:
-                continue
-            raw = m.group(1)
-            try:
-                data = json.loads(raw)
-            except Exception:
+    def _extract_player(self, page, referer, depth=0):
+        """Extract a real media URL; never return the HTML playback page as a video."""
+        if not page:
+            return ""
+
+        # HTML5 player sources, including lazy-loaded source attributes.
+        for pattern in (
+            r'<source[^>]+src=["\\']([^"\\']+)["\\']',
+            r'<video[^>]+src=["\\']([^"\\']+)["\\']',
+            r'["\\'](?:url|file|src)["\\']\\s*[:=]\\s*["\\']([^"\\']+\\.(?:m3u8|mp4|m4v|flv)(?:\\?[^"\\']*)?)["\\']',
+            r'(https?:\\?/\\?/[^"\\'\\s<>]+\\.(?:m3u8|mp4|m4v|flv)(?:\\?[^"\\'\\s<>]*)?)'
+        ):
+            m = re.search(pattern, page, re.I | re.S)
+            if m:
+                value = html.unescape(m.group(1)).replace("\\\\/", "/").replace("\\/", "/")
+                if value.startswith("//"):
+                    value = "https:" + value
+                if re.search(r'\\.(?:m3u8|mp4|m4v|flv)(?:\\?|$)', value, re.I):
+                    return absurl(value, referer)
+
+        # MacCMS player objects. Parse both common variable names and tolerate
+        # escaped slashes / HTML-escaped JSON.
+        for pattern in (
+            r'(?:var\\s+)?player_aaaa\\s*=\\s*({.*?})\\s*;?',
+            r'(?:var\\s+)?player_data\\s*=\\s*({.*?})\\s*;?',
+            r'(?:var\\s+)?player\\s*=\\s*({.*?})\\s*;?'
+        ):
+            for m in re.finditer(pattern, page, re.I | re.S):
+                raw = m.group(1).replace("\\\\/", "/").replace("&quot;", '"')
                 try:
-                    data = json.loads(raw.replace("\\/", "/").replace("&quot;", '"'))
+                    data = json.loads(raw)
                 except Exception:
-                    data = {}
-            if isinstance(data, dict):
-                value = str(data.get("url") or data.get("link") or "").strip()
-                enc = int(data.get("encrypt") or 0)
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                value = str(data.get("url") or data.get("link") or data.get("file") or "").strip()
+                try:
+                    enc = int(data.get("encrypt") or 0)
+                except Exception:
+                    enc = 0
                 if value and enc in (1, 2):
                     try:
-                        value = base64.b64decode(unquote(value)).decode("utf-8", "ignore")
-                        if enc == 2:
-                            value = unquote(value)
+                        decoded = base64.b64decode(unquote(value) + "===").decode("utf-8", "ignore")
+                        value = unquote(decoded) if enc == 2 else decoded
                     except Exception:
                         pass
-                if value:
-                    return absurl(value, referer)
-        # Fallback: common player URL assignments.
-        for pattern in (r'["\']url["\']\s*[:=]\s*["\']([^"\']+)["\']',
-                        r'(https?:\\?/\\?/[^"\'\s<>]+\.(?:m3u8|mp4)(?:\?[^"\'\s<>]*)?)'):
-            m = re.search(pattern, page, re.I)
-            if m:
-                value = m.group(1).replace("\\/", "/")
-                return absurl(value, referer)
-        # Keep the player page URL as a last resort for in-app web player handling.
-        return referer if "vod/play/" in referer else ""
+                value = value.replace("\\\\/", "/").replace("\\/", "/")
+                if value.startswith("//"):
+                    value = "https:" + value
+                if value and re.match(r'^https?://', value, re.I):
+                    if re.search(r'\\.(?:m3u8|mp4|m4v|flv)(?:\\?|$)', value, re.I):
+                        return value
+
+        # Some sources wrap the actual player in one or more iframe pages.
+        if depth < 2:
+            for m in re.finditer(r'<iframe[^>]+(?:src|data-src)=["\\']([^"\\']+)["\\']', page, re.I):
+                iframe = absurl(m.group(1), referer)
+                if iframe and urlparse(iframe).netloc:
+                    nested = self._get(iframe, referer=referer)
+                    found = self._extract_player(nested, iframe, depth + 1)
+                    if found:
+                        return found
+
+        # A web page URL is not a playable media URL. Return empty so TVBox
+        # does not mistake HTML for an m3u8/mp4 stream.
+        return ""
