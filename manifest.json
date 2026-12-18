@@ -49,6 +49,9 @@
     },
     "橘汁APP": {
       "py_file": "橘汁APP.py"
+    },
+    "9tvs": {
+      "py_file": "9tvs.py"
     }
   },
   "new_site_defaults": {
