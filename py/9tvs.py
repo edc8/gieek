@@ -298,6 +298,29 @@ class Spider(_BaseSpider):
             out.append(vod)
         return {"list": out}
 
+    def playerContent(self, flag, id, vipFlags=None):
+        """
+        OK影视播放入口。
+        详情页已经解析出真实 m3u8/mp4 地址，这里必须明确返回直连播放结果；
+        不返回 None，也不把媒体地址再次交给网页解析器。
+        """
+        play_url = str(id or "").strip()
+        if not play_url:
+            return {"parse": 0, "url": "", "header": {}}
+        # 防止将详情页/播放器网页误当作媒体直链。
+        if not re.match(r"^https?://", play_url, re.I):
+            play_url = absurl(play_url, self.host)
+        headers = {
+            "User-Agent": UA,
+            "Referer": self.host.rstrip("/") + "/",
+        }
+        return {
+            "parse": 0,
+            "playUrl": "",
+            "url": play_url,
+            "header": headers,
+        }
+
     def _extract_player(self, page, referer, depth=0, visited=None):
         """Resolve the site's player page into a real media URL."""
         if not page or depth > 3:
