@@ -228,7 +228,23 @@ class Spider(BaseSpider):
             except Exception: pass
             title=clean(p.meta.get("og:title") or p.title)
             title=re.sub(r"\s*[-_|]\s*飞快TV.*$","",title).strip() or str(vid)
-            pic=absurl(p.meta.get("og:image") or (p.images[0][0] if p.images else ""),detail)
+            pic = absurl(p.meta.get("og:image") or "", detail)
+            if not pic:
+                poster = re.search(r"(?is)module-info-poster.{0,6000}?<img\b([^>]*)>", raw)
+                attrs = poster.group(1) if poster else ""
+                for attr in ("data-original", "data-remote", "data-local", "data-src", "data-lazy-src", "src"):
+                    pm = re.search(r"\b"+attr+r"""\\s*=\\s*["']([^"']+)["']""", attrs, re.I)
+                    if pm:
+                        candidate = absurl(pm.group(1), detail)
+                        if candidate and not re.search(r"(?:placeholder|loading|blank|\.gif(?:[?#]|$))", candidate, re.I):
+                            pic = candidate
+                            break
+            if not pic:
+                for src, alt, title_attr in p.images:
+                    candidate = absurl(src, detail)
+                    if candidate and "/upload/vod/" in candidate and not re.search(r"\.gif(?:[?#]|$)", candidate, re.I):
+                        pic = candidate
+                        break
             desc=clean(p.meta.get("description") or p.meta.get("og:description") or "")
             links={}
             for a in p.links:
