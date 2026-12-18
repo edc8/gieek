@@ -22,15 +22,11 @@ import random
 import time
 import uuid
 
-try:
-    import requests
-except Exception:  # pragma: no cover
-    requests = None
+# OK影视等壳的 Python 沙箱不一定带 requests，这里强制走标准库，避免加载期报错
+requests = None
 
-try:
-    from concurrent.futures import ThreadPoolExecutor
-except Exception:
-    ThreadPoolExecutor = None
+# 部分壳的线程受限，并发会让请求挂住，这里强制串行
+ThreadPoolExecutor = None
 
 try:
     from base.spider import Spider as BaseSpider
@@ -48,10 +44,8 @@ except Exception:
 # 纯 Python 版用 AES T 表 + GHASH nibble 查表，较逐位实现快 10 倍以上，
 # 避免在电视盒/手机这类慢环境下请求超时。
 
-try:
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM as _ExtGCM
-except Exception:
-    _ExtGCM = None
+# 壳里未必有原生加密库，且原生库首次加载可能很慢，强制用内置实现
+_ExtGCM = None
 
 _SBOX = bytes.fromhex(
     "637c777bf26b6fc53001672bfed7ab76ca82c97dfa5947f0add4a2af9ca472c0"
@@ -268,7 +262,8 @@ class JpApi(object):
         self.k_auth = hmac.new(master, b"jp-api-request-auth-v1\x01", hashlib.sha256).digest()
         self.k_body = hmac.new(master, b"jp-api-request-body-v1\x01", hashlib.sha256).digest()
         self.k_resp = hmac.new(master, b"jp-api-response-body-v1\x01", hashlib.sha256).digest()
-        self.session = requests.Session() if requests else None
+        self.session = None
+        self._down_until = 0.0   # 连续失败后短暂熔断，避免壳里一直转圈
         self.headers = {
             "User-Agent": self.APP_UA,
             "Accept": "application/json, application/problem+json",
@@ -283,7 +278,7 @@ class JpApi(object):
         }
 
     # ---- 底层请求 ----
-    def _http(self, method, url, body, headers, timeout=12):
+    def _http(self, method, url, body, headers, timeout=8):
         # 先走 requests（连接复用快），任何异常都回退标准库，兼容各种运行时
         if self.session is not None:
             try:
@@ -315,14 +310,19 @@ class JpApi(object):
         except urllib.error.HTTPError as e:
             return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read()
 
-    def call(self, method, path, payload=None, retries=1):
+    def call(self, method, path, payload=None, retries=0):
         """path 必须自带查询串，签名对象就是它。"""
+        if time.time() < self._down_until:
+            raise RuntimeError("api cooldown")
         url = self.host + path
         for attempt in range(retries + 1):
             try:
-                return self._call_once(method, path, url, payload)
+                r = self._call_once(method, path, url, payload)
+                self._down_until = 0.0
+                return r
             except Exception:
                 if attempt >= retries:
+                    self._down_until = time.time() + 20
                     raise
                 time.sleep(0.6 * (attempt + 1))
 
@@ -443,7 +443,7 @@ class Spider(BaseSpider):
                     continue
                 vals = [{"n": "全部", "v": ""}]
                 for o in g.get("options") or []:
-                    vals.append({"n": o.get("label") or o.get("value"), "v": str(o.get("value"))})
+                    vals.append({"n": str(o.get("label") or o.get("value") or ""), "v": str(o.get("value") or "")})
                 fl.append({"key": g.get("key"), "name": g.get("label") or g.get("key"), "value": vals})
             fl.append({"key": "sort", "name": "排序", "value": [{"n": "默认", "v": ""}] + SORTS})
             filters[key] = fl
@@ -548,7 +548,8 @@ class Spider(BaseSpider):
                 cnt = int(ln.get("episode_count") or 0)
                 if lk and cnt > 0:
                     todo.append((lk, cnt, ln.get("name") or lk))
-            todo = todo[:20]
+            todo = todo[:8]
+            deadline = time.time() + 6.0
             eps_map = {}
             if todo:
                 # 并发拉选集：串行时几十条线路要好几秒，电视盒上直接超时
@@ -564,9 +565,13 @@ class Spider(BaseSpider):
                                 eps_map[k] = v
                     except Exception:
                         for t in todo:
+                            if time.time() > deadline:
+                                break
                             eps_map[t[0]] = _job(t)[1]
                 else:
                     for t in todo:
+                        if time.time() > deadline:
+                            break
                         eps_map[t[0]] = _job(t)[1]
             for lk, cnt, lname in todo:
                 eps = eps_map.get(lk) or []
