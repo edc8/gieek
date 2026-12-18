@@ -47,6 +47,10 @@ jobs:
           spider = module.Spider()
           spider.init()
           home = spider.homeContent(False)
+          probe = spider._parse(spider.host + "/")
+          print("spider raw bytes:", len(probe.raw or ""), "detail tokens:", (probe.raw or "").lower().count("voddetail"), "parsed anchors:", len(probe.links))
+          print("raw anchor tags:", len(__import__("re").findall(r"(?is)<a\\b[^>]*>", probe.raw or "")))
+          print("cards direct:", len(spider._cards(probe, spider.host + "/")))
           items = home.get("list") or []
           print("homepage items:", len(items))
           if not items:
