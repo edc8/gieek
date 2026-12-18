@@ -112,7 +112,7 @@
       "key": "dushi",
       "name": "✈️YK┃毒舌┃影视",
       "type": 3,
-      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/ds.py",
+      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/ds.py",
       "searchable": 1,
       "quickSearch": 1,
       "ext": ""
