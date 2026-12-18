@@ -17,7 +17,7 @@ except Exception:
         def localProxy(self, param): return [404, "text/plain", ""]
 
 SITE = "https://feikuai.in"
-UA = "Mozilla/5.0 (Linux; Android 13; TVBox) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 def clean(s):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(str(s or "")))).strip()
@@ -161,14 +161,39 @@ class Spider(BaseSpider):
         for a in p.links:
             add_card(a.get("href"), a.get("title") or a.get("text"), "", a.get("images"))
         raw = getattr(p, "raw", "") or ""
+        # Parse each detail anchor directly; current theme markup confuses HTMLParser.
         if raw:
-            for am in re.finditer(r"(?is)<a\b([^>]*)>(.*?)</a\s*>", raw):
-                attrs, body = am.group(1), am.group(2)
-                hm = re.search(r"""(?is)\bhref\s*=\s*['"]([^'"]+)['"]""", attrs)
-                if not hm or not re.search(r"/voddetail/\d+\.html", hm.group(1), re.I):
-                    continue
-                tm = re.search(r"""(?is)\btitle\s*=\s*['"]([^'"]+)['"]""", attrs)
-                add_card(hm.group(1), html.unescape(tm.group(1)) if tm else "", body)
+            for am in re.finditer(r"(?is)<a\b[^>]*>", raw):
+                tag = am.group(0)
+                hm = re.search(r"""(?is)\bhref\s*=\s*["']([^"']*/voddetail/(\d+)\.html[^"']*)["']""", tag)
+                if not hm: continue
+                vid = hm.group(2)
+                if vid in seen: continue
+                end = raw.lower().find("</a", am.end())
+                body = raw[am.end():end if end >= 0 else am.end()+5000]
+                tm = re.search(r"""(?is)\btitle\s*=\s*["']([^"']+)["']""", tag)
+                name = clean(html.unescape(tm.group(1))) if tm else ""
+                if not name:
+                    nm = re.search(r"""(?is)class=["'][^"']*(?:poster-item-title|card-item-title|item-title)[^"']*["'][^>]*>(.*?)</""", body)
+                    if nm: name = clean(nm.group(1))
+                if not name:
+                    imalt = re.search(r"""(?is)\balt\s*=\s*["']([^"']+)["']""", body)
+                    if imalt: name = clean(imalt.group(1))
+                if not name: name = clean(re.sub(r"(?is)<[^>]+>", " ", body))[:100]
+                if not name or len(name)>100: continue
+                pic = ""
+                im = re.search(r"(?is)<img\b([^>]*)>", body)
+                if im:
+                    attrs = im.group(1)
+                    for attr in ("data-original","data-remote","data-local","data-src","data-lazy-src","data-echo","data-url","src"):
+                        sm = re.search(r"\b"+attr+r"""\s*=\s*["']([^"']+)["']""", attrs, re.I)
+                        if sm:
+                            candidate = absurl(sm.group(1), base)
+                            if candidate and not re.search(r"(?:placeholder|loading|blank|\.gif(?:[?#]|$))", candidate, re.I):
+                                pic = candidate
+                                break
+                seen.add(vid)
+                out.append({"vod_id":vid,"vod_name":name,"vod_pic":pic,"vod_remarks":"","vod_year":"","vod_area":"","vod_actor":"","vod_director":"","vod_content":""})
         return out
     def homeContent(self, filter):
         p = self._parse(self.host+"/")
