@@ -50,7 +50,24 @@ jobs:
           items = home.get("list") or []
           print("homepage items:", len(items))
           if not items:
-              raise SystemExit("FAIL: Feikuai homepage returned no video cards")
+              import urllib.request
+              req = urllib.request.Request("https://feikuai.in/", headers={
+                  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                  "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                  "Referer": "https://feikuai.in/"
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      raw = response.read().decode("utf-8", "ignore")
+                      print("direct HTTP:", response.status, "bytes:", len(raw), "final:", response.geturl())
+                      print("HTML head:", raw[:1200].replace("\\n", " "))
+                      import re
+                      print("detail href matches:", len(re.findall(r'/voddetail/\\d+\\.html', raw, re.I)))
+                      print("image tags:", len(re.findall(r'<img\\b', raw, re.I)))
+              except Exception as exc:
+                  print("direct HTTP error:", repr(exc))
+              raise SystemExit("FAIL: Feikuai homepage returned no video cards; diagnostics above")
           covers = [x for x in items if x.get("vod_pic", "").startswith(("http://", "https://"))]
           print("homepage covers:", len(covers), "/", len(items))
           if not covers:
