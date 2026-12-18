@@ -34,6 +34,7 @@ class Parser(HTMLParser):
         self.links, self.images, self.iframes, self.media = [], [], [], []
         self.anchor, self.title_mode, self.title = None, False, ""
         self.meta = {}
+        self.raw = {}
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if tag == "a":
@@ -112,7 +113,8 @@ class Spider(BaseSpider):
         except Exception: return ""
     def _parse(self, url, referer=None):
         p = Parser()
-        try: p.feed(self._get(url, referer))
+        p.raw = self._get(url, referer)
+        try: p.feed(p.raw)
         except Exception: pass
         return p
     def _classes(self):
@@ -131,30 +133,42 @@ class Spider(BaseSpider):
         return out
     def _cards(self, p, base):
         out, seen = [], set()
-        for a in p.links:
-            u = absurl(a["href"], base)
+        def add_card(href, title, body, local_images=None):
+            u = absurl(href, base)
             m = re.search(r"/voddetail/(\d+)\.html", u)
-            if not m or m.group(1) in seen: continue
-            local_images = a.get("images") or []
-            image_name = ""
-            if local_images:
-                image_name = clean(local_images[0][1] or local_images[0][2])
+            if not m or m.group(1) in seen: return
             vid = m.group(1)
-            name = clean(a["title"] or a["text"] or image_name)
-            if not name or len(name)>100: continue
-            seen.add(vid); pic = ""
-            # Prefer the poster nested in this exact detail link; never borrow
-            # the first page image, which caused unrelated/wrong covers.
+            local_images = list(local_images or [])
+            name = clean(title or "")
+            if not name:
+                name = clean(re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", body or ""))
+                name = clean(re.sub(r"(?is)<[^>]+>", " ", name))
+            if not name or len(name)>100: return
+            pic = ""
             candidates = local_images[:]
             if not candidates:
-                candidates = [(src, alt, title) for src, alt, title in p.images
-                              if name in clean(alt) or name in clean(title)]
-            for src, alt, title in candidates:
+                for im in re.finditer(r"(?is)<img\b([^>]*)>", body or ""):
+                    attrs = im.group(1)
+                    sm = re.search(r"(?is)\b(?:data-original|data-src|data-lazy-src|data-echo|data-url|data-ks-lazyload|src)\s*=\s*['""]([^'""]+)['""]", attrs)
+                    if sm: candidates.append((sm.group(1), "", ""))
+            for src, alt, imgtitle in candidates:
                 candidate = absurl(src, base)
                 if candidate and not re.search(r"(?:placeholder|loading|blank|\.gif(?:[?#]|$))", candidate, re.I):
                     pic = candidate
                     break
+            seen.add(vid)
             out.append({"vod_id":vid,"vod_name":name,"vod_pic":pic,"vod_remarks":"","vod_year":"","vod_area":"","vod_actor":"","vod_director":"","vod_content":""})
+        for a in p.links:
+            add_card(a.get("href"), a.get("title") or a.get("text"), "", a.get("images"))
+        raw = getattr(p, "raw", "") or ""
+        if raw:
+            for am in re.finditer(r"(?is)<a\b([^>]*)>(.*?)</a\s*>", raw):
+                attrs, body = am.group(1), am.group(2)
+                hm = re.search(r"(?is)\bhref\s*=\s*['""]([^'""]+)['""]", attrs)
+                if not hm or not re.search(r"/voddetail/\d+\.html", hm.group(1), re.I):
+                    continue
+                tm = re.search(r"(?is)\btitle\s*=\s*['""]([^'""]+)['""]", attrs)
+                add_card(hm.group(1), html.unescape(tm.group(1)) if tm else "", body)
         return out
     def homeContent(self, filter):
         p = self._parse(self.host+"/")
