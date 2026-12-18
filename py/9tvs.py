@@ -160,7 +160,8 @@ class Spider(_BaseSpider):
     def _classes(self):
         if self.classes:
             return self.classes
-        out = [{"type_id": "home", "type_name": "推荐"}]
+        # 不再把“推荐”作为普通分类输出：客户端首页已自带推荐入口，避免重复显示。
+        out = []
         page = self._parse(self.host + "/")
         seen = set()
         for a in page.links:
