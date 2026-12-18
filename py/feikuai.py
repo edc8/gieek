@@ -238,7 +238,21 @@ class Spider(BaseSpider):
         return out
     def homeContent(self, filter):
         p = self._parse(self.host+"/")
-        return {"class":self._classes(),"list":self._cards(p,self.host+"/"),"filters":{}}
+        items = self._cards(p, self.host+"/")
+        # Some edge responses return the shell without server-rendered cards.
+        # Fall back to real category pages so the OK影视 home screen is not empty.
+        if not items:
+            seen = set()
+            for tid in ("1", "2", "3", "4"):
+                url = self.host + "/vodtype/%s.html" % tid
+                found = self._cards(self._parse(url), url)
+                for item in found:
+                    if item.get("vod_id") not in seen:
+                        seen.add(item.get("vod_id"))
+                        items.append(item)
+                if len(items) >= 48:
+                    break
+        return {"class":self._classes(),"list":items[:48],"filters":{}}
     def homeVideoContent(self): return {"list":self.homeContent(False).get("list",[])[:24]}
     def categoryContent(self, tid, pg, filter, extend):
         page, tid = max(1,int(pg or 1)), str(tid or "1")
