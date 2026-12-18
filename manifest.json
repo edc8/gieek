@@ -55,6 +55,9 @@
     },
     "feikuai": {
       "py_file": "feikuai.py"
+    },
+    "飞快TV": {
+      "py_file": "飞快TV.py"
     }
   },
   "new_site_defaults": {

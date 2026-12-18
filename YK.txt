@@ -202,6 +202,15 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": ""
+    },
+    {
+      "key": "飞快TV",
+      "name": "✈️YK┃飞快TV┃资源",
+      "type": 3,
+      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E9%A3%9E%E5%BF%ABTV.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
     }
   ],
   "flags": [
