@@ -111,8 +111,9 @@ class Spider(_BaseSpider):
         return None
 
     def isVideoFormat(self, url):
-        u = str(url or "").lower()
-        return any(x in u for x in (".m3u8", ".mp4", ".m4v", ".flv")) or u.startswith("http")
+        # OK影视用此方法区分媒体直链与普通网页，不能把所有 http(s) 页面判为视频。
+        u = str(url or "").strip().lower()
+        return bool(re.search(r"\.(?:m3u8|mp4|m4v|flv|mpd|ts)(?:[?#]|$)", u))
 
     def manualVideoCheck(self):
         return False
@@ -270,12 +271,19 @@ class Spider(_BaseSpider):
             for label, play_url in play_map.items():
                 p = self._get(play_url, referer=url)
                 source = self._extract_player(p, play_url)
-                if not source:
+                # 优先使用媒体直链；若站点只给播放器网页，保留播放入口，避免整部影片详情消失。
+                target = source or play_url
+                if not target:
                     continue
                 froms.append(label.replace("$", "_"))
-                urls.append(label + "$" + source)
+                urls.append(label + "$" + target)
             if not urls:
-                continue
+                # 部分详情模板把播放入口放在脚本中，补充站点已确认的默认首集路由。
+                fallback = self.host + "/index.php/vod/play/id/%s/sid/2/nid/1.html" % str(vid)
+                body = self._get(fallback, referer=url)
+                target = self._extract_player(body, fallback) or fallback
+                froms.append("默认线路")
+                urls.append("第1集$" + target)
             pic = ""
             for src, alt, image_title in page.images:
                 if src:
