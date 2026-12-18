@@ -1,0 +1,217 @@
+# -*- coding: utf-8 -*-
+# 飞快TV feikuai.in - TVBox / OK影视 Python Spider
+import base64, html, json, re, time
+from html.parser import HTMLParser
+from urllib.parse import urljoin, quote, unquote
+from urllib.request import Request, urlopen
+
+try:
+    from base.spider import Spider as BaseSpider
+except Exception:
+    class BaseSpider(object):
+        def init(self, extend=""): pass
+        def destroy(self): pass
+        def isVideoFormat(self, url): return False
+        def manualVideoCheck(self): return False
+        def action(self, action): return {}
+        def localProxy(self, param): return [404, "text/plain", ""]
+
+SITE = "https://feikuai.in"
+UA = "Mozilla/5.0 (Linux; Android 13; TVBox) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
+
+def clean(s):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(str(s or "")))).strip()
+
+def absurl(u, base=SITE):
+    u = html.unescape(str(u or "")).strip().replace("\\/", "/")
+    if not u or u.startswith(("javascript:", "data:", "#")): return ""
+    if u.startswith("//"): return "https:" + u
+    return urljoin(base.rstrip("/") + "/", u)
+
+class Parser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links, self.images, self.iframes, self.media = [], [], [], []
+        self.anchor, self.title_mode, self.title = None, False, ""
+        self.meta = {}
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a": self.anchor = {"href": a.get("href", ""), "title": a.get("title", ""), "text": ""}
+        elif tag == "img":
+            src = a.get("data-original") or a.get("data-src") or a.get("data-lazy-src") or a.get("src") or ""
+            if src: self.images.append((src, a.get("alt", ""), a.get("title", "")))
+        elif tag == "title": self.title_mode = True
+        elif tag == "meta":
+            k = a.get("property") or a.get("name") or ""
+            if k: self.meta[k.lower()] = a.get("content", "")
+        elif tag == "iframe":
+            src = a.get("data-src") or a.get("src") or ""
+            if src: self.iframes.append(src)
+        elif tag in ("video", "source"):
+            if a.get("src"): self.media.append(a["src"])
+    def handle_endtag(self, tag):
+        if tag == "a" and self.anchor is not None:
+            self.links.append(self.anchor); self.anchor = None
+        elif tag == "title": self.title_mode = False
+    def handle_data(self, data):
+        s = clean(data)
+        if not s: return
+        if self.title_mode: self.title += s
+        if self.anchor is not None: self.anchor["text"] += (" " if self.anchor["text"] else "") + s
+
+class Spider(BaseSpider):
+    def __init__(self):
+        self.host, self.cache, self.classes = SITE, {}, []
+        self.timeout = 15
+    def getName(self): return "飞快TV"
+    def getDependence(self): return ""
+    def init(self, extend=""):
+        cfg = {}
+        if isinstance(extend, dict): cfg = extend
+        elif isinstance(extend, str) and extend.strip().startswith("{"):
+            try: cfg = json.loads(extend)
+            except Exception: pass
+        self.host = str(cfg.get("site") or cfg.get("host") or SITE).rstrip("/")
+        if not self.host.startswith("http"): self.host = "https://" + self.host
+        self.cache, self.classes = {}, []
+    def destroy(self): self.cache = {}
+    def isVideoFormat(self, url):
+        return any(x in str(url or "").lower() for x in (".m3u8", ".mp4", ".m4v", ".flv", ".mpd"))
+    def manualVideoCheck(self): return False
+    def action(self, action): return {}
+    def _get(self, url, referer=None):
+        url = absurl(url, self.host)
+        if not url: return ""
+        now = time.time()
+        if url in self.cache and now-self.cache[url][0] < 15: return self.cache[url][1]
+        headers = {"User-Agent": UA, "Referer": referer or self.host+"/", "Accept": "text/html,application/json,*/*"}
+        try:
+            req = Request(url, headers=headers)
+            try:
+                import ssl
+                res = urlopen(req, timeout=self.timeout, context=ssl._create_unverified_context())
+            except Exception: res = urlopen(req, timeout=self.timeout)
+            raw = res.read()
+            try: enc = res.headers.get_content_charset() or "utf-8"
+            except Exception: enc = "utf-8"
+            res.close()
+            body = raw.decode(enc, "ignore")
+            if len(self.cache) > 100: self.cache = {}
+            self.cache[url] = (now, body)
+            return body
+        except Exception: return ""
+    def _parse(self, url, referer=None):
+        p = Parser()
+        try: p.feed(self._get(url, referer))
+        except Exception: pass
+        return p
+    def _classes(self):
+        if self.classes: return self.classes
+        p = self._parse(self.host+"/")
+        out, seen = [{"type_id":"home","type_name":"推荐"}], set()
+        for a in p.links:
+            u = absurl(a["href"], self.host)
+            m = re.search(r"/vodtype/(\d+)\.html", u)
+            n = clean(a["text"] or a["title"])
+            if m and n and m.group(1) not in seen:
+                seen.add(m.group(1)); out.append({"type_id":m.group(1),"type_name":n[:18]})
+        if len(out)==1:
+            out += [{"type_id":"1","type_name":"电影"},{"type_id":"2","type_name":"剧集"},{"type_id":"3","type_name":"综艺"},{"type_id":"4","type_name":"动漫"}]
+        self.classes = out
+        return out
+    def _cards(self, p, base):
+        out, seen = [], set()
+        for a in p.links:
+            u = absurl(a["href"], base)
+            m = re.search(r"/voddetail/(\d+)\.html", u)
+            if not m or m.group(1) in seen: continue
+            vid, name = m.group(1), clean(a["title"] or a["text"])
+            if not name or len(name)>100: continue
+            seen.add(vid); pic = ""
+            for src, alt, title in p.images:
+                if name in clean(alt) or name in clean(title):
+                    pic = absurl(src, base); break
+            if not pic and p.images: pic = absurl(p.images[0][0], base)
+            out.append({"vod_id":vid,"vod_name":name,"vod_pic":pic,"vod_remarks":"","vod_year":"","vod_area":"","vod_actor":"","vod_director":"","vod_content":""})
+        return out
+    def homeContent(self, filter):
+        p = self._parse(self.host+"/")
+        return {"class":self._classes(),"list":self._cards(p,self.host+"/"),"filters":{}}
+    def homeVideoContent(self): return {"list":self.homeContent(False).get("list",[])[:24]}
+    def categoryContent(self, tid, pg, filter, extend):
+        page, tid = max(1,int(pg or 1)), str(tid or "1")
+        if tid=="home": return self.homeVideoContent()
+        urls = [self.host+("/vodtype/%s.html"%tid if page==1 else "/vodtype/%s-%s.html"%(tid,page)), self.host+"/vodshow/%s--------%s---.html"%(tid,page)]
+        items=[]
+        for u in urls:
+            items=self._cards(self._parse(u),u)
+            if items: break
+        return {"page":page,"pagecount":page+1 if items else page,"limit":30,"total":9999 if items else 0,"list":items}
+    def searchContent(self, key, quick, pg="1"):
+        key=str(key or "").strip()
+        if not key: return {"list":[]}
+        page=max(1,int(pg or 1)); q=quote(key,safe="")
+        urls=[self.host+"/vodsearch/-------------.html?wd="+q, self.host+"/vodsearch/"+q+"----------.html"]
+        items=[]
+        for u in urls:
+            items=self._cards(self._parse(u),u)
+            if items: break
+        return {"list":items,"page":page,"pagecount":page+1 if items else page,"limit":30,"total":9999 if items else 0}
+    def detailContent(self, ids):
+        if isinstance(ids,(str,int)): ids=[ids]
+        out=[]
+        for vid in list(ids or [])[:5]:
+            detail=self.host+"/voddetail/%s.html"%str(vid)
+            raw=self._get(detail); p=Parser()
+            try: p.feed(raw)
+            except Exception: pass
+            title=clean(p.meta.get("og:title") or p.title)
+            title=re.sub(r"\s*[-_|]\s*飞快TV.*$","",title).strip() or str(vid)
+            pic=absurl(p.meta.get("og:image") or (p.images[0][0] if p.images else ""),detail)
+            desc=clean(p.meta.get("description") or p.meta.get("og:description") or "")
+            links={}
+            for a in p.links:
+                u=absurl(a["href"],detail)
+                if re.search(r"/vodplay/\d+-\d+-\d+\.html",u):
+                    label=clean(a["text"] or a["title"]) or "播放"
+                    links.setdefault(label,u)
+            for m in re.finditer(r"""href\s*=\s*["']([^"']*/vodplay/\d+-\d+-\d+\.html[^"']*)["']""",raw,re.I):
+                u=absurl(m.group(1),detail); links.setdefault("线路%d"%(len(links)+1),u)
+            sources, urls=[],[]
+            for label, playpage in links.items():
+                body=self._get(playpage,detail)
+                target=self._extract(body,playpage) or playpage
+                sources.append(label.replace("$","_")); urls.append(label+"$"+target)
+            if not urls:
+                playpage=self.host+"/vodplay/%s-1-1.html"%str(vid)
+                urls=["第1集$"+(self._extract(self._get(playpage,detail),playpage) or playpage)]
+                sources=["默认"]
+            out.append({"vod_id":str(vid),"vod_name":title,"vod_pic":pic,"vod_remarks":"","vod_content":desc or "来源：飞快TV","vod_play_from":"$$$".join(sources),"vod_play_url":"$$$".join(urls)})
+        return {"list":out}
+    def _extract(self, body, referer):
+        if not body: return ""
+        p=Parser()
+        try: p.feed(body)
+        except Exception: pass
+        for src in p.media:
+            u=absurl(src,referer)
+            if u: return u
+        patterns=[r"(?:player_aaaa|player_data|player_data_1)\s*=\s*({.*?})\s*;",r"""(?:var\s+)?player\s*=\s*({.*?})\s*;"""]
+        for pat in patterns:
+            m=re.search(pat,body,re.S)
+            if not m: continue
+            try: data=json.loads(m.group(1).replace("\\/","/").replace("&quot;",'"'))
+            except Exception: continue
+            if not isinstance(data,dict): continue
+            value=str(data.get("url") or data.get("src") or data.get("link") or "").strip()
+            enc=int(data.get("encrypt") or 0)
+            if value and enc in (1,2):
+                try:
+                    value=base64.b64decode(unquote(value)).decode("utf-8","ignore")
+                    if enc==2: value=unquote(value)
+                except Exception: pass
+            if value: return absurl(value,referer)
+        m=re.search(r"""https?://[^"'\s<>]+?\.(?:m3u8|mp4|flv|mpd)(?:\?[^"'\s<>]*)?""",body,re.I)
+        if m: return m.group(0).replace("\\/","/")
+        if p.iframes: return absurl(p.iframes[0],referer)
+        return ""
