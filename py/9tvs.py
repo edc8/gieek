@@ -170,14 +170,17 @@ class Spider(_BaseSpider):
             if m and name and m.group(1) not in seen:
                 seen.add(m.group(1))
                 out.append({"type_id": m.group(1), "type_name": name[:20]})
-        # Known category entry points on the site's MacCMS-style navigation.
-        if len(out) == 1:
-            out.extend([
-                {"type_id": "1", "type_name": "电影"},
-                {"type_id": "2", "type_name": "连续剧"},
-                {"type_id": "3", "type_name": "综艺"},
-                {"type_id": "4", "type_name": "动漫"},
-            ])
+        # Keep all known top-level sections available even when the menu is
+        # rendered by JavaScript or its links use a non-standard URL.
+        known = [
+            ("1", "电影"), ("2", "连续剧"), ("3", "综艺"),
+            ("4", "动漫"), ("5", "短剧"), ("6", "奈飞Netflix"),
+        ]
+        names = {str(x.get("type_name", "")).replace(" ", "") for x in out}
+        ids = {str(x.get("type_id", "")) for x in out}
+        for tid, name in known:
+            if tid not in ids and name.replace(" ", "") not in names:
+                out.append({"type_id": tid, "type_name": name})
         self.classes = out
         return out
 
@@ -246,44 +249,110 @@ class Spider(_BaseSpider):
                 "limit": 30, "total": 9999 if items else 0}
 
     def detailContent(self, ids):
+        """Build one playlist per real MacCMS source (sid), not one per episode."""
         if isinstance(ids, (str, int)):
             ids = [ids]
         out = []
         for vid in list(ids or [])[:5]:
             url = self.host + "/index.php/vod/detail/id/%s.html" % str(vid)
-            page = self._parse(url)
+            raw = self._get(url)
+            page = _PageParser()
+            try:
+                page.feed(raw)
+            except Exception:
+                pass
+
             title = page.title.replace(" - 哩哩影视 - 影视在线观看", "").strip()
             if not title:
-                title = next((clean(a.get("text")) for a in page.links
-                              if "/vod/play/" in str(a.get("href")) and clean(a.get("text"))), str(vid))
-            play_map = {}
+                title = str(vid)
+
+            # MacCMS episode links encode both source (sid) and episode (nid).
+            # Group by sid and preserve every distinct nid in the site's order.
+            groups = {}
+            play_re = re.compile(
+                r"/(?:index\.php/)?vod/play/id/(\d+)/sid/(\d+)/nid/(\d+)(?:\.html)?",
+                re.I
+            )
             for a in page.links:
                 href = absurl(a.get("href"), url)
-                if "/vod/play/" not in href:
+                match = play_re.search(urlparse(href).path)
+                if not match:
                     continue
-                label = clean(a.get("text") or a.get("title")) or "播放"
-                play_map.setdefault(label, href)
-            # The detail page may expose player source links in its script.
-            raw = self._get(url)
-            for m in re.finditer(r'href=["\']([^"\']*/vod/play/[^"\']+)["\'][^>]*>(.*?)</a>', raw, re.I | re.S):
-                play_map.setdefault(clean(m.group(2)) or "播放", absurl(m.group(1), url))
+                item_id, sid, nid = match.groups()
+                if item_id != str(vid):
+                    continue
+                label = clean(a.get("text") or a.get("title")) or ("第%s集" % nid)
+                bucket = groups.setdefault(sid, {"episodes": [], "seen": set()})
+                if nid in bucket["seen"]:
+                    continue
+                bucket["seen"].add(nid)
+                bucket["episodes"].append((label, href))
+
+            # Some templates place player links only in raw HTML attributes.
+            if not groups and raw:
+                for match in re.finditer(
+                    r"""href=["']([^"']*/(?:index\.php/)?vod/play/id/\d+/sid/\d+/nid/\d+(?:\.html)?[^"']*)["'][^>]*>(.*?)</a>""",
+                    raw, re.I | re.S
+                ):
+                    href = absurl(match.group(1), url)
+                    parsed = play_re.search(urlparse(href).path)
+                    if not parsed or parsed.group(1) != str(vid):
+                        continue
+                    _, sid, nid = parsed.groups()
+                    bucket = groups.setdefault(sid, {"episodes": [], "seen": set()})
+                    if nid not in bucket["seen"]:
+                        bucket["seen"].add(nid)
+                        bucket["episodes"].append((clean(match.group(2)) or ("第%s集" % nid), href))
+
             froms, urls = [], []
-            for label, play_url in play_map.items():
-                p = self._get(play_url, referer=url)
-                source = self._extract_player(p, play_url)
-                # 优先使用媒体直链；若站点只给播放器网页，保留播放入口，避免整部影片详情消失。
-                target = source or play_url
-                if not target:
+            for sid, bucket in groups.items():
+                episodes = bucket["episodes"]
+                if not episodes:
                     continue
-                froms.append(label.replace("$", "_"))
-                urls.append(label + "$" + target)
+
+                # The playback page title usually exposes the actual source name.
+                first_label, first_url = episodes[0]
+                source_name = ""
+                play_page = self._get(first_url, referer=url)
+                if play_page:
+                    pp = _PageParser()
+                    try:
+                        pp.feed(play_page)
+                    except Exception:
+                        pass
+                    mtitle = clean(pp.title)
+                    m = re.search(r"在线播放.*?-\s*(.+?)\s*-\s*哩哩影视", mtitle)
+                    if m:
+                        source_name = clean(m.group(1))
+                if not source_name:
+                    source_name = "线路" + str(sid)
+
+                # Keep the site play route for each episode. playerContent resolves
+                # that route at playback time, avoiding hundreds of slow requests
+                # during detail loading and preserving multi-episode series.
+                ep_items = []
+                for ep_name, ep_url in episodes:
+                    ep_name = ep_name.replace("$", "_").replace("#", "_")
+                    ep_items.append(ep_name + "$" + ep_url)
+                froms.append(source_name.replace("$", "_").replace("#", "_"))
+                urls.append("#".join(ep_items))
+
+            # Fallback for detail templates that expose a single play entry only.
             if not urls:
-                # 部分详情模板把播放入口放在脚本中，补充站点已确认的默认首集路由。
                 fallback = self.host + "/index.php/vod/play/id/%s/sid/2/nid/1.html" % str(vid)
                 body = self._get(fallback, referer=url)
-                target = self._extract_player(body, fallback) or fallback
-                froms.append("默认线路")
-                urls.append("第1集$" + target)
+                pp = _PageParser()
+                try:
+                    pp.feed(body)
+                except Exception:
+                    pass
+                source_name = "默认线路"
+                m = re.search(r"在线播放.*?-\s*(.+?)\s*-\s*哩哩影视", clean(pp.title))
+                if m:
+                    source_name = clean(m.group(1))
+                froms.append(source_name)
+                urls.append("第1集$" + fallback)
+
             pic = ""
             for src, alt, image_title in page.images:
                 if src:
