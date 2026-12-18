@@ -290,33 +290,52 @@ class Spider(_BaseSpider):
             out.append(vod)
         return {"list": out}
 
-    def _extract_player(self, page, referer, depth=0):
-        """Extract a real media URL; never return the HTML playback page as a video."""
-        if not page:
+    def _extract_player(self, page, referer, depth=0, visited=None):
+        """Resolve the site's player page into a real media URL."""
+        if not page or depth > 3:
             return ""
+        if visited is None:
+            visited = set()
+        current = absurl(referer, self.host)
+        if current in visited:
+            return ""
+        visited.add(current)
 
-        # HTML5 player sources and direct media URLs.
+        media_re = re.compile(r"\.(?:m3u8|mp4|m4v|flv|mpd)(?:[?#]|$)", re.I)
+
+        def normalize(value):
+            value = html.unescape(str(value or "")).strip()
+            value = value.replace("\\/", "/").replace("\\\\/", "/").replace("&amp;", "&")
+            if value.startswith("//"):
+                value = "https:" + value
+            return absurl(value, referer) if value else ""
+
+        # Direct HTML5 source tags and URLs embedded in scripts.
         patterns = (
-            r"""<source[^>]+src=["']([^"']+)["']""",
-            r"""<video[^>]+src=["']([^"']+)["']""",
-            r"""["'](?:url|file|src)["']\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4|m4v|flv)(?:\?[^"']*)?)["']""",
-            r"""(https?:\\?/\\?/[^"'\s<>]+\.(?:m3u8|mp4|m4v|flv)(?:\?[^"'\s<>]*)?)"""
+            r"""<source[^>]+(?:src|data-src)=["']([^"']+)["']""",
+            r"""<video[^>]+(?:src|data-src)=["']([^"']+)["']""",
+            r"""["'](?:url|file|src)["']\s*[:=]\s*["']([^"']+)["']""",
+            r"""(?:url|file|src)\s*[:=]\s*["']([^"']+)["']""",
+            r"""(https?:\\?/\\?/[^"'\s<>]+)"""
         )
+        candidates = []
         for pattern in patterns:
-            m = re.search(pattern, page, re.I | re.S)
-            if m:
-                value = html.unescape(m.group(1)).replace("\\/", "/")
-                if value.startswith("//"):
-                    value = "https:" + value
-                if re.search(r"\.(?:m3u8|mp4|m4v|flv)(?:\?|$)", value, re.I):
-                    return absurl(value, referer)
+            for m in re.finditer(pattern, page, re.I | re.S):
+                value = normalize(m.group(1))
+                if value and value not in candidates:
+                    candidates.append(value)
+        for value in candidates:
+            if media_re.search(value):
+                return value
 
-        # MacCMS player objects, including the common encrypted URL fields.
-        for pattern in (
+        # Decode MacCMS player objects. Their URL may be another parser page,
+        # so follow it rather than discarding it merely because it lacks .m3u8.
+        object_patterns = (
             r"""(?:var\s+)?player_aaaa\s*=\s*({.*?})\s*;?""",
             r"""(?:var\s+)?player_data\s*=\s*({.*?})\s*;?""",
             r"""(?:var\s+)?player\s*=\s*({.*?})\s*;?"""
-        ):
+        )
+        for pattern in object_patterns:
             for m in re.finditer(pattern, page, re.I | re.S):
                 raw = m.group(1).replace("\\/", "/").replace("&quot;", '"')
                 try:
@@ -332,26 +351,34 @@ class Spider(_BaseSpider):
                     enc = 0
                 if value and enc in (1, 2):
                     try:
-                        decoded = base64.b64decode(unquote(value) + "===").decode("utf-8", "ignore")
-                        value = unquote(decoded) if enc == 2 else decoded
+                        value = base64.b64decode(unquote(value) + "===").decode("utf-8", "ignore")
+                        if enc == 2:
+                            value = unquote(value)
                     except Exception:
                         pass
-                value = value.replace("\\/", "/")
-                if value.startswith("//"):
-                    value = "https:" + value
-                if value and re.match(r"^https?://", value, re.I):
-                    if re.search(r"\.(?:m3u8|mp4|m4v|flv)(?:\?|$)", value, re.I):
-                        return value
-
-        # Follow nested player frames and inspect their HTML.
-        if depth < 2:
-            for m in re.finditer(r"""<iframe[^>]+(?:src|data-src)=["']([^"']+)["']""", page, re.I):
-                iframe = absurl(m.group(1), referer)
-                if iframe and urlparse(iframe).netloc:
-                    nested = self._get(iframe, referer=referer)
-                    found = self._extract_player(nested, iframe, depth + 1)
+                value = normalize(value)
+                if not value:
+                    continue
+                if media_re.search(value):
+                    return value
+                if value.startswith(("http://", "https://")) and value not in visited:
+                    nested = self._get(value, referer=referer)
+                    found = self._extract_player(nested, value, depth + 1, visited)
                     if found:
                         return found
 
-        # Never return the HTML playback page as if it were a media stream.
+        # Follow iframes, including lazy-loaded variants.
+        iframe_patterns = (
+            r"""<iframe[^>]+(?:src|data-src)=["']([^"']+)["']""",
+            r"""(?:iframe|player_url)\s*[:=]\s*["']([^"']+)["']"""
+        )
+        for pattern in iframe_patterns:
+            for m in re.finditer(pattern, page, re.I | re.S):
+                iframe = normalize(m.group(1))
+                if iframe and iframe.startswith(("http://", "https://")) and iframe not in visited:
+                    nested = self._get(iframe, referer=referer)
+                    found = self._extract_player(nested, iframe, depth + 1, visited)
+                    if found:
+                        return found
+
         return ""
