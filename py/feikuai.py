@@ -161,16 +161,18 @@ class Spider(BaseSpider):
         for a in p.links:
             add_card(a.get("href"), a.get("title") or a.get("text"), "", a.get("images"))
         raw = getattr(p, "raw", "") or ""
-        # Parse each detail anchor directly; current theme markup confuses HTMLParser.
+        # Find detail href attributes globally instead of depending on balanced
+        # anchor markup; the current homepage contains malformed/nested cards.
         if raw:
-            for am in re.finditer(r"(?is)<a\b[^>]*>", raw):
-                tag = am.group(0)
-                hm = re.search(r"""(?is)\bhref\s*=\s*["']([^"']*/voddetail/(\d+)\.html[^"']*)["']""", tag)
-                if not hm: continue
+            for hm in re.finditer(r"""(?is)href\s*=\s*["']([^"']*/voddetail/(\d+)\.html[^"']*)["']""", raw):
                 vid = hm.group(2)
                 if vid in seen: continue
-                end = raw.lower().find("</a", am.end())
-                body = raw[am.end():end if end >= 0 else am.end()+5000]
+                tag_start = raw.rfind("<a", 0, hm.start())
+                tag_end = raw.find(">", hm.end())
+                if tag_start < 0 or tag_end < 0: continue
+                tag = raw[tag_start:tag_end+1]
+                end = raw.lower().find("</a", tag_end+1)
+                body = raw[tag_end+1:end if end >= 0 else tag_end+5000]
                 tm = re.search(r"""(?is)\btitle\s*=\s*["']([^"']+)["']""", tag)
                 name = clean(html.unescape(tm.group(1))) if tm else ""
                 if not name:
