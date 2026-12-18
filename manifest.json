@@ -52,6 +52,9 @@
     },
     "9tvs": {
       "py_file": "9tvs.py"
+    },
+    "feikuai": {
+      "py_file": "feikuai.py"
     }
   },
   "new_site_defaults": {
