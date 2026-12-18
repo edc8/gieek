@@ -295,30 +295,30 @@ class Spider(_BaseSpider):
         if not page:
             return ""
 
-        # HTML5 player sources, including lazy-loaded source attributes.
-        for pattern in (
-            r'<source[^>]+src=["\\']([^"\\']+)["\\']',
-            r'<video[^>]+src=["\\']([^"\\']+)["\\']',
-            r'["\\'](?:url|file|src)["\\']\\s*[:=]\\s*["\\']([^"\\']+\\.(?:m3u8|mp4|m4v|flv)(?:\\?[^"\\']*)?)["\\']',
-            r'(https?:\\?/\\?/[^"\\'\\s<>]+\\.(?:m3u8|mp4|m4v|flv)(?:\\?[^"\\'\\s<>]*)?)'
-        ):
+        # HTML5 player sources and direct media URLs.
+        patterns = (
+            r"""<source[^>]+src=["']([^"']+)["']""",
+            r"""<video[^>]+src=["']([^"']+)["']""",
+            r"""["'](?:url|file|src)["']\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4|m4v|flv)(?:\?[^"']*)?)["']""",
+            r"""(https?:\\?/\\?/[^"'\s<>]+\.(?:m3u8|mp4|m4v|flv)(?:\?[^"'\s<>]*)?)"""
+        )
+        for pattern in patterns:
             m = re.search(pattern, page, re.I | re.S)
             if m:
-                value = html.unescape(m.group(1)).replace("\\\\/", "/").replace("\\/", "/")
+                value = html.unescape(m.group(1)).replace("\\/", "/")
                 if value.startswith("//"):
                     value = "https:" + value
-                if re.search(r'\\.(?:m3u8|mp4|m4v|flv)(?:\\?|$)', value, re.I):
+                if re.search(r"\.(?:m3u8|mp4|m4v|flv)(?:\?|$)", value, re.I):
                     return absurl(value, referer)
 
-        # MacCMS player objects. Parse both common variable names and tolerate
-        # escaped slashes / HTML-escaped JSON.
+        # MacCMS player objects, including the common encrypted URL fields.
         for pattern in (
-            r'(?:var\\s+)?player_aaaa\\s*=\\s*({.*?})\\s*;?',
-            r'(?:var\\s+)?player_data\\s*=\\s*({.*?})\\s*;?',
-            r'(?:var\\s+)?player\\s*=\\s*({.*?})\\s*;?'
+            r"""(?:var\s+)?player_aaaa\s*=\s*({.*?})\s*;?""",
+            r"""(?:var\s+)?player_data\s*=\s*({.*?})\s*;?""",
+            r"""(?:var\s+)?player\s*=\s*({.*?})\s*;?"""
         ):
             for m in re.finditer(pattern, page, re.I | re.S):
-                raw = m.group(1).replace("\\\\/", "/").replace("&quot;", '"')
+                raw = m.group(1).replace("\\/", "/").replace("&quot;", '"')
                 try:
                     data = json.loads(raw)
                 except Exception:
@@ -336,16 +336,16 @@ class Spider(_BaseSpider):
                         value = unquote(decoded) if enc == 2 else decoded
                     except Exception:
                         pass
-                value = value.replace("\\\\/", "/").replace("\\/", "/")
+                value = value.replace("\\/", "/")
                 if value.startswith("//"):
                     value = "https:" + value
-                if value and re.match(r'^https?://', value, re.I):
-                    if re.search(r'\\.(?:m3u8|mp4|m4v|flv)(?:\\?|$)', value, re.I):
+                if value and re.match(r"^https?://", value, re.I):
+                    if re.search(r"\.(?:m3u8|mp4|m4v|flv)(?:\?|$)", value, re.I):
                         return value
 
-        # Some sources wrap the actual player in one or more iframe pages.
+        # Follow nested player frames and inspect their HTML.
         if depth < 2:
-            for m in re.finditer(r'<iframe[^>]+(?:src|data-src)=["\\']([^"\\']+)["\\']', page, re.I):
+            for m in re.finditer(r"""<iframe[^>]+(?:src|data-src)=["']([^"']+)["']""", page, re.I):
                 iframe = absurl(m.group(1), referer)
                 if iframe and urlparse(iframe).netloc:
                     nested = self._get(iframe, referer=referer)
@@ -353,6 +353,5 @@ class Spider(_BaseSpider):
                     if found:
                         return found
 
-        # A web page URL is not a playable media URL. Return empty so TVBox
-        # does not mistake HTML for an m3u8/mp4 stream.
+        # Never return the HTML playback page as if it were a media stream.
         return ""
