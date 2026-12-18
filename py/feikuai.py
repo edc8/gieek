@@ -36,10 +36,20 @@ class Parser(HTMLParser):
         self.meta = {}
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        if tag == "a": self.anchor = {"href": a.get("href", ""), "title": a.get("title", ""), "text": ""}
+        if tag == "a":
+            self.anchor = {"href": a.get("href", ""), "title": a.get("title", ""), "text": "", "images": []}
         elif tag == "img":
-            src = a.get("data-original") or a.get("data-src") or a.get("data-lazy-src") or a.get("src") or ""
-            if src: self.images.append((src, a.get("alt", ""), a.get("title", "")))
+            # Feikuai uses lazy loading: src may only be a tiny GIF placeholder.
+            src = (a.get("data-original") or a.get("data-src") or
+                   a.get("data-lazy-src") or a.get("data-echo") or
+                   a.get("data-url") or a.get("data-ks-lazyload") or "")
+            if not src and a.get("srcset"):
+                src = a.get("srcset").split(",")[0].strip().split(" ")[0]
+            if not src: src = a.get("src") or ""
+            if src:
+                item = (src, a.get("alt", ""), a.get("title", ""))
+                self.images.append(item)
+                if self.anchor is not None: self.anchor["images"].append(item)
         elif tag == "title": self.title_mode = True
         elif tag == "meta":
             k = a.get("property") or a.get("name") or ""
@@ -125,13 +135,25 @@ class Spider(BaseSpider):
             u = absurl(a["href"], base)
             m = re.search(r"/voddetail/(\d+)\.html", u)
             if not m or m.group(1) in seen: continue
-            vid, name = m.group(1), clean(a["title"] or a["text"])
+            local_images = a.get("images") or []
+            image_name = ""
+            if local_images:
+                image_name = clean(local_images[0][1] or local_images[0][2])
+            vid = m.group(1)
+            name = clean(a["title"] or a["text"] or image_name)
             if not name or len(name)>100: continue
             seen.add(vid); pic = ""
-            for src, alt, title in p.images:
-                if name in clean(alt) or name in clean(title):
-                    pic = absurl(src, base); break
-            if not pic and p.images: pic = absurl(p.images[0][0], base)
+            # Prefer the poster nested in this exact detail link; never borrow
+            # the first page image, which caused unrelated/wrong covers.
+            candidates = local_images[:]
+            if not candidates:
+                candidates = [(src, alt, title) for src, alt, title in p.images
+                              if name in clean(alt) or name in clean(title)]
+            for src, alt, title in candidates:
+                candidate = absurl(src, base)
+                if candidate and not re.search(r"(?:placeholder|loading|blank|\.gif(?:[?#]|$))", candidate, re.I):
+                    pic = candidate
+                    break
             out.append({"vod_id":vid,"vod_name":name,"vod_pic":pic,"vod_remarks":"","vod_year":"","vod_area":"","vod_actor":"","vod_director":"","vod_content":""})
         return out
     def homeContent(self, filter):
