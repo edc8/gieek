@@ -298,25 +298,84 @@ class Spider(_BaseSpider):
             out.append(vod)
         return {"list": out}
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag, id, vipFlags=None, *args, **kwargs):
         """
-        OK影视播放入口。
-        详情页已经解析出真实 m3u8/mp4 地址，这里必须明确返回直连播放结果；
-        不返回 None，也不把媒体地址再次交给网页解析器。
+        OK影视播放入口：
+        1. 已经是 m3u8/mp4 等媒体直链时直接播放；
+        2. 如果传入的是站内播放器页，继续解析页面中的真实媒体地址；
+        3. 如果仍是第三方解析页，交给 OK影视解析器处理，绝不把网页伪装成直链。
         """
         play_url = str(id or "").strip()
+        empty = {"parse": 1, "jx": 0, "url": "", "header": {}}
         if not play_url:
-            return {"parse": 0, "url": "", "header": {}}
-        # 防止将详情页/播放器网页误当作媒体直链。
+            return empty
+
         if not re.match(r"^https?://", play_url, re.I):
             play_url = absurl(play_url, self.host)
+        if not play_url:
+            return empty
+
+        def is_media(url):
+            value = str(url or "").strip()
+            return bool(re.search(
+                r"\\.(?:m3u8|mp4|m4v|flv|mpd)(?:[?#]|$)",
+                value, re.I
+            ))
+
+        media_url = play_url
+        referer = self.host.rstrip("/") + "/"
+
+        # 传入的不是媒体直链时，尝试在播放器网页中提取真实地址。
+        if not is_media(play_url):
+            page = self._get(play_url, referer=referer)
+            if page:
+                resolved = self._extract_player(page, play_url)
+                if resolved and is_media(resolved):
+                    media_url = resolved
+                    referer = play_url
+                else:
+                    # 保留播放器页面给 OK影视解析，不错误标记为直播放地址。
+                    return {
+                        "parse": 1,
+                        "jx": 0,
+                        "url": play_url,
+                        "header": {
+                            "User-Agent": UA,
+                            "Referer": referer,
+                        },
+                    }
+            else:
+                # 页面暂时无法抓取时仍交由壳端解析，不返回空结果。
+                return {
+                    "parse": 1,
+                    "jx": 0,
+                    "url": play_url,
+                    "header": {
+                        "User-Agent": UA,
+                        "Referer": referer,
+                    },
+                }
+
         headers = {
             "User-Agent": UA,
-            "Referer": self.host.rstrip("/") + "/",
+            "Referer": referer,
         }
+        if is_media(media_url):
+            lower = media_url.lower()
+            fmt = "application/x-mpegURL" if ".m3u8" in lower else (
+                "application/dash+xml" if ".mpd" in lower else "video/mp4"
+            )
+            return {
+                "parse": 0,
+                "jx": 0,
+                "url": media_url,
+                "header": headers,
+                "format": fmt,
+            }
+
         return {
-            "parse": 0,
-            "playUrl": "",
+            "parse": 1,
+            "jx": 0,
             "url": play_url,
             "header": headers,
         }
