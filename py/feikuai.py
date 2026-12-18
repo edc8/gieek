@@ -132,70 +132,109 @@ class Spider(BaseSpider):
         self.classes = out
         return out
     def _cards(self, p, base):
+        raw = getattr(p, "raw", "") or ""
         out, seen = [], set()
-        def add_card(href, title, body, local_images=None):
-            u = absurl(href, base)
-            m = re.search(r"/voddetail/(\d+)\.html", u)
-            if not m or m.group(1) in seen: return
-            vid = m.group(1)
-            local_images = list(local_images or [])
-            name = clean(title or "")
-            if not name:
-                name = clean(re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", body or ""))
-                name = clean(re.sub(r"(?is)<[^>]+>", " ", name))
-            if not name or len(name)>100: return
+
+        def attr(tag, key):
+            m = re.search(r"\b" + re.escape(key) + r"\s*=\s*(['\"])(.*?)\1", tag or "", re.I | re.S)
+            return html.unescape(m.group(2)).strip() if m else ""
+
+        def image_from(block):
+            for im in re.finditer(r"(?is)<img\b[^>]*>", block or ""):
+                tag = im.group(0)
+                for key in ("data-original", "data-remote", "data-local", "data-src",
+                            "data-lazy-src", "data-echo", "data-url", "src"):
+                    value = attr(tag, key)
+                    candidate = absurl(value, base)
+                    if candidate and not re.search(
+                        r"(?:placeholder|loading|blank|\.gif(?:[?#]|$))", candidate, re.I
+                    ):
+                        return candidate
+            return ""
+
+        def add(vid, tag, body):
+            if not vid or vid in seen:
+                return
+            # Ignore hot-search/recommendation links; only actual poster cards.
+            cls = attr(tag, "class").lower()
+            if cls and not any(x in cls for x in ("poster-item", "module-item", "video-item", "vod-item", "stui-vodlist__item")):
+                return
+            title = attr(tag, "title")
+            if not title:
+                m = re.search(
+                    r"""(?is)<[^>]+class=["'][^"']*(?:poster-item-title|card-item-title|item-title|module-item-title)[^"']*["'][^>]*>(.*?)</[^>]+>""",
+                    body or ""
+                )
+                if m:
+                    title = clean(m.group(1))
+            if not title:
+                m = re.search(r"""(?is)\balt=["']([^"']+)["']""", body or "")
+                if m:
+                    title = clean(m.group(1))
+            if not title:
+                title = clean(re.sub(r"(?is)<[^>]+>", " ", body or ""))[:100]
+            title = clean(title)
+            if not title or len(title) > 100:
+                return
+            pic = image_from(body)
+            seen.add(vid)
+            out.append({
+                "vod_id": str(vid), "vod_name": title, "vod_pic": pic,
+                "vod_remarks": "", "vod_year": "", "vod_area": "",
+                "vod_actor": "", "vod_director": "", "vod_content": ""
+            })
+
+        # First parse normal poster anchors directly from raw HTML. This avoids
+        # HTMLParser losing the rest of the document when the site emits broken markup.
+        anchor_re = re.compile(
+            r"""(?is)<a\b(?=[^>]*\bhref\s*=\s*["'][^"']*/voddetail/(\d+)\.html[^"']*["'])[^>]*>"""
+        )
+        for am in anchor_re.finditer(raw):
+            vid = am.group(1)
+            tag = am.group(0)
+            close = re.search(r"(?is)</a\s*>", raw[am.end():])
+            body_end = am.end() + close.start() if close else min(len(raw), am.end() + 8000)
+            add(vid, tag, raw[am.end():body_end])
+
+        # Fallback: locate detail URLs even if an anchor's opening tag is malformed.
+        if not out and raw:
+            for hm in re.finditer(r"""(?is)/voddetail/(\d+)\.html""", raw):
+                vid = hm.group(1)
+                if vid in seen:
+                    continue
+                left = max(0, raw.rfind("<a", 0, hm.start()))
+                tag_end = raw.find(">", hm.start())
+                if tag_end < 0:
+                    continue
+                tag = raw[left:tag_end + 1] if left < hm.start() else ""
+                if not tag.lower().startswith("<a"):
+                    continue
+                close = re.search(r"(?is)</a\s*>", raw[tag_end + 1:])
+                body_end = tag_end + 1 + close.start() if close else min(len(raw), tag_end + 8000)
+                add(vid, tag, raw[tag_end + 1:body_end])
+
+        # Last fallback for hosts whose HTMLParser did successfully collect links.
+        for a in getattr(p, "links", []) or []:
+            u = absurl(a.get("href", ""), base)
+            m = re.search(r"/voddetail/(\d+)\.html", u, re.I)
+            if not m or m.group(1) in seen:
+                continue
+            body = " ".join(str(x[0]) for x in (a.get("images") or []))
+            title = a.get("title") or a.get("text") or ""
             pic = ""
-            candidates = local_images[:]
-            if not candidates:
-                for im in re.finditer(r"(?is)<img\b([^>]*)>", body or ""):
-                    attrs = im.group(1)
-                    sm = re.search(r"""(?is)\b(?:data-original|data-src|data-lazy-src|data-echo|data-url|data-ks-lazyload|src)\s*=\s*['"]([^'"]+)['"]""", attrs)
-                    if sm: candidates.append((sm.group(1), "", ""))
-            for src, alt, imgtitle in candidates:
+            for src, alt, imgtitle in a.get("images") or []:
                 candidate = absurl(src, base)
                 if candidate and not re.search(r"(?:placeholder|loading|blank|\.gif(?:[?#]|$))", candidate, re.I):
                     pic = candidate
                     break
-            seen.add(vid)
-            out.append({"vod_id":vid,"vod_name":name,"vod_pic":pic,"vod_remarks":"","vod_year":"","vod_area":"","vod_actor":"","vod_director":"","vod_content":""})
-        for a in p.links:
-            add_card(a.get("href"), a.get("title") or a.get("text"), "", a.get("images"))
-        raw = getattr(p, "raw", "") or ""
-        # Find detail href attributes globally instead of depending on balanced
-        # anchor markup; the current homepage contains malformed/nested cards.
-        if raw:
-            for hm in re.finditer(r"""(?is)href\s*=\s*["']([^"']*/voddetail/(\d+)\.html[^"']*)["']""", raw):
-                vid = hm.group(2)
-                if vid in seen: continue
-                tag_start = raw.rfind("<a", 0, hm.start())
-                tag_end = raw.find(">", hm.end())
-                if tag_start < 0 or tag_end < 0: continue
-                tag = raw[tag_start:tag_end+1]
-                end = raw.lower().find("</a", tag_end+1)
-                body = raw[tag_end+1:end if end >= 0 else tag_end+5000]
-                tm = re.search(r"""(?is)\btitle\s*=\s*["']([^"']+)["']""", tag)
-                name = clean(html.unescape(tm.group(1))) if tm else ""
-                if not name:
-                    nm = re.search(r"""(?is)class=["'][^"']*(?:poster-item-title|card-item-title|item-title)[^"']*["'][^>]*>(.*?)</""", body)
-                    if nm: name = clean(nm.group(1))
-                if not name:
-                    imalt = re.search(r"""(?is)\balt\s*=\s*["']([^"']+)["']""", body)
-                    if imalt: name = clean(imalt.group(1))
-                if not name: name = clean(re.sub(r"(?is)<[^>]+>", " ", body))[:100]
-                if not name or len(name)>100: continue
-                pic = ""
-                im = re.search(r"(?is)<img\b([^>]*)>", body)
-                if im:
-                    attrs = im.group(1)
-                    for attr in ("data-original","data-remote","data-local","data-src","data-lazy-src","data-echo","data-url","src"):
-                        sm = re.search(r"\b"+attr+r"""\s*=\s*["']([^"']+)["']""", attrs, re.I)
-                        if sm:
-                            candidate = absurl(sm.group(1), base)
-                            if candidate and not re.search(r"(?:placeholder|loading|blank|\.gif(?:[?#]|$))", candidate, re.I):
-                                pic = candidate
-                                break
-                seen.add(vid)
-                out.append({"vod_id":vid,"vod_name":name,"vod_pic":pic,"vod_remarks":"","vod_year":"","vod_area":"","vod_actor":"","vod_director":"","vod_content":""})
+            name = clean(title)
+            if name:
+                seen.add(m.group(1))
+                out.append({
+                    "vod_id": m.group(1), "vod_name": name, "vod_pic": pic,
+                    "vod_remarks": "", "vod_year": "", "vod_area": "",
+                    "vod_actor": "", "vod_director": "", "vod_content": ""
+                })
         return out
     def homeContent(self, filter):
         p = self._parse(self.host+"/")
