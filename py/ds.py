@@ -15,12 +15,10 @@ from urllib.parse import quote, unquote, urljoin, urlsplit, urlencode, parse_qs
 from urllib.request import Request, build_opener, HTTPCookieProcessor, HTTPRedirectHandler
 from http.cookiejar import CookieJar
 
-try:
-    from base.spider import Spider as _BaseSpider
-except Exception:
-    class _BaseSpider(object):
-        """TVBox/OK影视环境外的最小兼容基类。"""
-        pass
+# PeekPili 与部分 TVBox 壳的 base.spider.Spider 是抽象基类，
+# 直接继承可能触发 Can't instantiate abstract class Spider。
+# 使用普通 object，显式实现 TVBox Python Spider 接口以兼容不同壳。
+_BaseSpider = object
 
 SITE = "https://m.xnhrsb.com"
 UA = ("Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
@@ -160,7 +158,7 @@ def _parse_html(source):
     return p
 
 
-class Spider(_BaseSpider):
+class Spider(object):
     name = "毒舌影视"
 
     def __init__(self):
