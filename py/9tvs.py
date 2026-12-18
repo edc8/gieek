@@ -172,9 +172,13 @@ class Spider(_BaseSpider):
                 out.append({"type_id": m.group(1), "type_name": name[:20]})
         # Keep all known top-level sections available even when the menu is
         # rendered by JavaScript or its links use a non-standard URL.
+        # The live site uses MacCMS type IDs 1-4 for the four main
+        # sections. Short drama is a show filter (show/id/23), not type 5.
+        # Netflix is a homepage collection without a verified standalone
+        # category URL, so do not publish a fabricated tid for it.
         known = [
             ("1", "电影"), ("2", "连续剧"), ("3", "综艺"),
-            ("4", "动漫"), ("5", "短剧"), ("6", "奈飞Netflix"),
+            ("4", "动漫"), ("23", "短剧"),
         ]
         names = {str(x.get("type_name", "")).replace(" ", "") for x in out}
         ids = {str(x.get("type_id", "")) for x in out}
@@ -222,14 +226,22 @@ class Spider(_BaseSpider):
         tid = str(tid or "1")
         if tid == "home":
             return self.homeVideoContent()
-        url = self.host + "/index.php/vod/type/id/%s/page/%s.html" % (tid, page_no)
-        page = self._parse(url)
-        items = self._cards(page, url)
-        # Some MacCMS templates use /vod/show/id/{id}/page/{page}.html.
-        if not items:
-            url = self.host + "/index.php/vod/show/id/%s/page/%s.html" % (tid, page_no)
+        # Short drama is a show page (id=23). Trying type/23 first can
+        # return unrelated recommended cards and suppress the correct fallback.
+        routes = (
+            ["/index.php/vod/show/id/%s/page/%s.html" % (tid, page_no),
+             "/index.php/vod/show/id/%s.html" % tid]
+            if tid == "23" else
+            ["/index.php/vod/type/id/%s/page/%s.html" % (tid, page_no),
+             "/index.php/vod/show/id/%s/page/%s.html" % (tid, page_no)]
+        )
+        items = []
+        for route in routes:
+            url = self.host + route
             page = self._parse(url)
             items = self._cards(page, url)
+            if items:
+                break
         return {"page": page_no, "pagecount": page_no + 1 if items else page_no,
                 "limit": 30, "total": 9999 if items else 0, "list": items}
 
