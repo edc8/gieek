@@ -10,6 +10,7 @@ CONFIG = ROOT / "YK.txt"
 MANIFEST = ROOT / "manifest.json"
 PY_DIR = ROOT / "py"
 BACKUP_DIR = ROOT / "backup"
+PROXY_PREFIX = "https://v4.gh-proxy.org/"
 
 def normalize_stem(filename_stem):
     return filename_stem.strip()
@@ -37,7 +38,8 @@ def main():
     branch = os.environ.get("GITHUB_REF_NAME", "main")
 
     def raw_url(rel):
-        return "https://raw.githubusercontent.com/" + repo + "/" + branch + "/py/" + quote(rel, safe="/")
+        # All generated Python source links use the same acceleration prefix.
+        return PROXY_PREFIX + "https://raw.githubusercontent.com/" + repo + "/" + branch + "/py/" + quote(rel, safe="/")
 
     # Apply explicit mappings. Missing mapped files remove their generated site entries.
     # Keep the manifest mapping as a tombstone so re-uploading the same filename restores the site.
@@ -113,13 +115,18 @@ def main():
         print("[新增 Python 源并登记映射] " + key + " <= py/" + rel)
 
 
-    # Remove stale entries that still point into py/ although the file was deleted.
-    raw_prefix = "https://raw.githubusercontent.com/" + repo + "/" + branch + "/py/"
+    # Remove stale entries pointing into py/ if their source file was deleted.
+    # Accept both accelerated and legacy unaccelerated Raw URLs for cleanup.
+    raw_prefixes = [
+        PROXY_PREFIX + "https://raw.githubusercontent.com/" + repo + "/" + branch + "/py/",
+        "https://raw.githubusercontent.com/" + repo + "/" + branch + "/py/",
+    ]
     kept_sites = []
     for item in sites:
         api = item.get("api", "") if isinstance(item, dict) else ""
-        if isinstance(api, str) and api.startswith(raw_prefix):
-            encoded_rel = api[len(raw_prefix):]
+        matched_prefix = next((prefix for prefix in raw_prefixes if isinstance(api, str) and api.startswith(prefix)), None)
+        if matched_prefix:
+            encoded_rel = api[len(matched_prefix):]
             from urllib.parse import unquote
             rel_path = unquote(encoded_rel)
             if not (PY_DIR / rel_path).is_file():
