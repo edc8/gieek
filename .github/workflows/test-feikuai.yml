@@ -29,7 +29,16 @@ jobs:
           spec.loader.exec_module(mod)
           spider = mod.Spider()
           spider.init("")
-          result = spider.homeContent(False)
+          import re
+          raw = spider._get(spider.host + "/")
+          print("raw length:", len(raw))
+          print("voddetail paths:", len(re.findall(r"/voddetail/(\\d+)\\.html", raw, re.I)))
+          print("href attrs:", len(re.findall(r"""href\\s*=\\s*["'][^"']*voddetail""", raw, re.I)))
+          ix = raw.find("/voddetail/")
+          print("sample:", repr(raw[max(0, ix-100):ix+240]) if ix >= 0 else "NO DETAIL PATH")
+          p = spider._parse(spider.host + "/")
+          print("parser raw length:", len(p.raw), "links:", len(p.links))
+          result = {"class": spider._classes(), "list": spider._cards(p, spider.host + "/")}
           items = result.get("list") or []
           print("classes:", result.get("class"))
           print("homepage cards:", len(items))
