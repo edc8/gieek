@@ -36,6 +36,34 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: main
         run: python scripts/maintain.py
+      - name: Compile and smoke-test Feikuai spider
+        run: |
+          python -m py_compile py/feikuai.py
+          python - <<'PY'
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("feikuai_spider", "py/feikuai.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          spider = module.Spider()
+          spider.init()
+          home = spider.homeContent(False)
+          items = home.get("list") or []
+          print("homepage items:", len(items))
+          if not items:
+              raise SystemExit("FAIL: Feikuai homepage returned no video cards")
+          covers = [x for x in items if x.get("vod_pic", "").startswith(("http://", "https://"))]
+          print("homepage covers:", len(covers), "/", len(items))
+          if not covers:
+              raise SystemExit("FAIL: no cover URL extracted from Feikuai homepage")
+          detail = spider.detailContent([items[0]["vod_id"]]).get("list") or []
+          if not detail:
+              raise SystemExit("FAIL: Feikuai detail parser returned no item")
+          print("detail title:", detail[0].get("vod_name", ""))
+          print("detail cover:", detail[0].get("vod_pic", ""))
+          if not detail[0].get("vod_pic", "").startswith(("http://", "https://")):
+              raise SystemExit("FAIL: detail page cover URL missing")
+          print("PASS: Feikuai homepage and detail cover smoke test")
+          PY
       - name: Commit configuration and backup
         run: |
           if git diff --quiet -- YK.txt manifest.json backup/; then
