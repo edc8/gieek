@@ -1,48 +1,49 @@
-                m = re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)', page, re.I)
-                if m:
-                    desc = self._clean(m.group(1))
-                # 提取页面上明确可见的播放链接，不猜测隐藏接口。
-                links = []
-                for a in self._soup_links(page):
-                    href = self._abs(a.get("href", ""))
-                    text = self._clean(a.get("text", ""))
-                    if re.search(r"\.(m3u8|mp4|mpd|flv)(?:$|\?)", href, re.I):
-                        links.append((text or "播放", href))
-                if not links:
-                    # 播放页入口链接作为待解析地址，TVBox 默认解析器继续处理。
-                    for a in self._soup_links(page):
-                        href = self._abs(a.get("href", ""))
-                        text = self._clean(a.get("text", ""))
-                        if text and any(x in text for x in ("播放", "线路", "正片")) and href != url:
-                            links.append((text, href))
-                play_from = "播剧网"
-                play_url = "#".join(n + "$" + u for n, u in links) if links else "正片$" + url
-                result.append({
-                    "vod_id": url, "vod_name": title, "vod_pic": pic,
-                    "vod_content": desc, "vod_remarks": "",
-                    "vod_play_from": play_from, "vod_play_url": play_url
-                })
-            except Exception as e:
-                self.last_error = str(e)
-        return {"list": result}
+# -*- coding: utf-8 -*-
+"""
+播剧网 TVBox Python Spider
+站点: https://www.ysxq.cc/
+说明:
+- 按站点公开页面结构抓取首页/分类/搜索/详情。
+- 播放页若需要登录、会员或前端动态接口，Spider 不会伪造绕过；
+  playerContent 会把可见播放地址交给 TVBox 默认解析器。
+- 首次部署建议在 TVBox/影视仓的 Python Spider 环境内实测。
+"""
+import re
+import json
+import html
+from urllib.parse import urljoin, urlparse, parse_qs, urlencode
+from urllib.request import Request, build_opener, HTTPCookieProcessor
+from http.cookiejar import CookieJar
+from html.parser import HTMLParser
 
-    def playerContent(self, flag, id, vipFlags):
-        url = self._abs(str(id))
-        if re.search(r"\.(m3u8|mp4|mpd|flv)(?:$|\?)", url, re.I):
-            return {"parse": 0, "playUrl": "", "url": url, "header": dict(self.headers)}
-        return {"parse": 1, "playUrl": "", "url": url, "header": dict(self.headers)}
+try:
+    from base.spider import Spider as _BaseSpider
+except Exception:
+    class _BaseSpider:
+        pass
 
-    def isVideoFormat(self, url):
-        return bool(re.search(r"\.(m3u8|mp4|mpd|flv)(?:$|\?)", str(url), re.I))
 
-    def manualVideoCheck(self):
-        return False
+HOST = "https://www.ysxq.cc"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-    def localProxy(self, params):
-        return [404, "text/plain", "Not Found"]
 
-    def action(self, action):
-        return ""
-
-    def destroy(self):
-        return None
+class _AParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.items = []
+        self.cur = None
+        self.depth = 0
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a" and a.get("href"):
+            self.cur = {"href": a["href"], "text": "", "img": ""}
+            self.depth = 1
+        elif self.cur is not None:
+            self.depth += 1
+            if tag == "img":
+                self.cur["img"] = a.get("src") or a.get("data-src") or a.get("data-lazy-src") or ""
+    def handle_data(self, data):
+        if self.cur is not None:
+            self.cur["text"] += data
+    def handle_endtag(self, tag):
+        if self.cur is not None:
