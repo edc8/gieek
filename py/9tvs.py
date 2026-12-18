@@ -282,7 +282,7 @@ class Spider(_BaseSpider):
             # Group by sid and preserve every distinct nid in the site's order.
             groups = {}
             play_re = re.compile(
-                r"/(?:index\.php/)?vod/play/id/(\d+)/sid/(\d+)/nid/(\d+)(?:\.html)?",
+                r"/(?:index\.php/)?vod/play/id/(\d+)/sid/(\d+)(?:/nid/(\d+))?(?:\.html)?",
                 re.I
             )
             for a in page.links:
@@ -293,6 +293,7 @@ class Spider(_BaseSpider):
                 item_id, sid, nid = match.groups()
                 if item_id != str(vid):
                     continue
+                nid = nid or "1"
                 label = clean(a.get("text") or a.get("title")) or ("第%s集" % nid)
                 bucket = groups.setdefault(sid, {"episodes": [], "seen": set()})
                 if nid in bucket["seen"]:
@@ -311,6 +312,7 @@ class Spider(_BaseSpider):
                     if not parsed or parsed.group(1) != str(vid):
                         continue
                     _, sid, nid = parsed.groups()
+                    nid = nid or "1"
                     bucket = groups.setdefault(sid, {"episodes": [], "seen": set()})
                     if nid not in bucket["seen"]:
                         bucket["seen"].add(nid)
@@ -318,14 +320,34 @@ class Spider(_BaseSpider):
 
             froms, urls = [], []
             for sid, bucket in groups.items():
+                # The detail page may expose only the source tab, while its
+                # episode anchors are rendered on the source's own play page.
+                # Fetch nid=1 once per sid and merge every episode link found.
+                first_url = self.host + "/index.php/vod/play/id/%s/sid/%s/nid/1.html" % (vid, sid)
+                play_page = self._get(first_url, referer=url)
+                if play_page:
+                    pp = _PageParser()
+                    try:
+                        pp.feed(play_page)
+                    except Exception:
+                        pass
+                    for a in pp.links:
+                        href = absurl(a.get("href"), first_url)
+                        match = play_re.search(urlparse(href).path)
+                        if not match or match.group(1) != str(vid) or match.group(2) != sid:
+                            continue
+                        nid = match.group(3) or "1"
+                        label = clean(a.get("text") or a.get("title")) or ("第%s集" % nid)
+                        if nid not in bucket["seen"]:
+                            bucket["seen"].add(nid)
+                            bucket["episodes"].append((label, href))
+
                 episodes = bucket["episodes"]
                 if not episodes:
                     continue
 
                 # The playback page title usually exposes the actual source name.
-                first_label, first_url = episodes[0]
                 source_name = ""
-                play_page = self._get(first_url, referer=url)
                 if play_page:
                     pp = _PageParser()
                     try:
