@@ -1,333 +1,49 @@
-# -*- coding: utf-8 -*-
-# 毒舌影视 · TVBox Python 爬虫源
-# 本版基于原脚本逻辑改写:去掉 pyquery 依赖,改用标准库 html.parser,
-# 任何带 python 运行时的内核都能直接跑,不用额外装库。
-
+# coding=utf-8
+"""毒舌影视 m.xnhrsb.com - TVBox / 影视仓 / OK影视 Python Spider
+纯 Python 标准库实现；按站点实际路由 dsshiyitp/dsshiyisw/dsshiyidt/dsshiyipy 解析。
+"""
+import base64
+import gzip
+import html
+import json
 import re
-import sys
+import time
+import zlib
 from html.parser import HTMLParser
-from urllib.parse import quote
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, unquote, urljoin, urlsplit, urlencode, parse_qs
+from urllib.request import Request, build_opener, HTTPCookieProcessor, HTTPRedirectHandler
+from http.cookiejar import CookieJar
 
 try:
-    sys.path.append('..')
-    from base.spider import Spider
-except ImportError:
-    # 兜底:内核没提供 base 包时也能 import 成功
-    class Spider(object):
-        def init(self, extend=""):
-            self.extend = extend
-
-        def fetch(self, url, headers=None, timeout=12, **kw):
-            import requests
-            return requests.get(url, headers=headers, timeout=timeout, verify=False)
-
-
-# ---------------------------------------------------------------- 迷你 DOM
-VOID_TAGS = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-             'link', 'meta', 'param', 'source', 'track', 'wbr'}
-
-
-def _squash(s):
-    return re.sub(r'\s+', ' ', s or '').strip()
-
-
-class Node(object):
-    __slots__ = ('tag', 'attrs', 'children', 'parent')
-
-    def __init__(self, tag, attrs, parent=None):
-        self.tag = tag
-        self.attrs = attrs
-        self.children = []
-        self.parent = parent
-
-    @property
-    def classes(self):
-        return (self.attrs.get('class') or '').split()
-
-    def attr(self, name):
-        return self.attrs.get(name)
-
-    def text(self):
-        out = []
-        for c in self.children:
-            if c.tag == '#text':
-                out.append(c.attrs.get('data', ''))
-            else:
-                out.append(c.text())
-        return _squash(' '.join(out))
-
-
-class _Builder(HTMLParser):
-
-    def __init__(self):
-        HTMLParser.__init__(self, convert_charrefs=True)
-        self.root = Node('#root', {})
-        self.stack = [self.root]
-
-    def handle_starttag(self, tag, attrs):
-        node = Node(tag, dict(attrs), self.stack[-1])
-        self.stack[-1].children.append(node)
-        if tag not in VOID_TAGS:
-            self.stack.append(node)
-
-    def handle_startendtag(self, tag, attrs):
-        self.stack[-1].children.append(Node(tag, dict(attrs), self.stack[-1]))
-
-    def handle_endtag(self, tag):
-        for i in range(len(self.stack) - 1, 0, -1):
-            if self.stack[i].tag == tag:
-                del self.stack[i:]
-                break
-
-    def handle_data(self, data):
-        if data and data.strip():
-            self.stack[-1].children.append(Node('#text', {'data': data}))
-
-
-def parse(html):
-    b = _Builder()
-    try:
-        b.feed(html or '')
-    except Exception:
-        pass
-    return b.root
-
-
-def _descendants(node):
-    for c in node.children:
-        if c.tag == '#text':
-            continue
-        yield c
-        for d in _descendants(c):
-            yield d
-
-
-def _match(node, spec):
-    tag, _, cls = spec.partition('.')
-    if tag and node.tag != tag:
-        return False
-    if cls and cls not in node.classes:
-        return False
-    return True
-
-
-def select(root, *chain):
-    """后代选择器。select(root, '.mrb', 'ul', 'li') 等价于 '.mrb ul li'"""
-    current = [root]
-    for spec in chain:
-        out = []
-        for n in current:
-            for d in _descendants(n):
-                if _match(d, spec) and d not in out:
-                    out.append(d)
-        current = out
-        if not current:
-            break
-    return current
-
-
-# ---------------------------------------------------------------- 源本体
-class Spider(Spider):
-
-    def init(self, extend=""):
-        self.extend = extend
-
-    def getName(self):
-        return "毒舌影视"
-
-    def isVideoFormat(self, url):
-        return False
-
-    def manualVideoCheck(self):
-        return False
-
-    def destroy(self):
+    from base.spider import Spider as _BaseSpider
+except Exception:
+    class _BaseSpider(object):
+        """TVBox/OK影视环境外的最小兼容基类。"""
         pass
 
-    # 源站换域名只改这一行
-    host = 'https://m.xnhrsb.com/'
+SITE = "https://m.xnhrsb.com"
+UA = ("Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
+TIMEOUT = 15
+PAGE_SIZE = 24
+LETTERS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + ["0~9"]
 
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; Mobile) '
-                      'AppleWebKit/537.36 (KHTML, like Gecko) '
-                      'Chrome/114.0.0.0 Mobile Safari/537.36',
-        'Referer': host,
-    }
+# 首页导航真实观察到的分类路由；type_id 对应 /dsshiyitp/{id}.html
+MAIN_CATEGORIES = [
+    ("1", "电影"), ("2", "电视剧"), ("3", "综艺"),
+    ("4", "动漫"), ("5", "短剧"),
+]
 
-    classes_config = [
-        ("电影", "1"),
-        ("电视剧", "2"),
-        ("综艺", "3"),
-        ("动漫", "4"),
-        ("短剧", "5"),
-        ("豆瓣", "duoban"),
-    ]
-
-    # ------------------------------------------------------------ 工具
-    def full_url(self, href):
-        if not href:
-            return ''
-        if href.startswith('http'):
-            return href
-        return self.host.rstrip('/') + ('' if href.startswith('/') else '/') + href
-
-    def get_html(self, url):
-        try:
-            rsp = self.fetch(url, headers=self.headers, timeout=12)
-        except TypeError:
-            try:
-                rsp = self.fetch(url, headers=self.headers)
-            except Exception:
-                return ''
-        except Exception:
-            return ''
-        if rsp is None:
-            return ''
-        try:
-            return rsp.text or ''
-        except Exception:
-            return ''
-
-    def getlist(self, nodes):
-        vlist = []
-        for j in nodes:
-            a = select(j, 'a')
-            name = ''
-            for n in select(j, '.dytit'):
-                name = n.text()
-                break
-            pic = ''
-            for n in select(j, '.lazy'):
-                pic = n.attr('data-original') or n.attr('src') or ''
-                break
-            remark = ''
-            for n in select(j, '.hdinfo'):
-                remark = n.text()
-                break
-            href = (a[0].attr('href') or '') if a else ''
-            vlist.append({
-                'vod_id': href,
-                'vod_name': name,
-                'vod_pic': self.full_url(pic),
-                'vod_remarks': remark,
-            })
-        return vlist
-
-    # ------------------------------------------------------------ 接口
-    def homeContent(self, filter):
-        result = {'class': [], 'list': []}
-        for name, tid in self.classes_config:
-            result['class'].append({'type_name': name, 'type_id': tid})
-
-        html = self.get_html(self.host)
-        if html:
-            root = parse(html)
-            result['list'] = self.getlist(select(root, '.mrb', 'ul', 'li'))
-        return result
-
-    def homeVideoContent(self):
-        return {}
-
-    def categoryContent(self, tid, pg, filter, extend):
-        url = f'{self.host}dsshiyisw/{tid}--------{pg}---.html'
-        html = self.get_html(url)
-        videos = []
-        if html:
-            videos = self.getlist(select(parse(html), '.mrb', 'ul', 'li'))
-        return {
-            'list': videos,
-            'page': pg,
-            'pagecount': 9999,
-            'limit': 90,
-            'total': 999999,
-        }
-
-    def detailContent(self, ids):
-        vid = ids[0]
-        url = self.full_url(vid)
-
-        html = self.get_html(url)
-        if not html:
-            return {'list': []}
-        root = parse(html)
-
-        h1 = select(root, 'h1')
-        name = h1[0].text() if h1 else ''
-
-        info_list = select(root, '.moviedteail_list', 'li')
-
-        def li_text(idx):
-            return info_list[idx].text() if idx < len(info_list) else ''
-
-        img = select(root, 'div.dyimg', 'img') or select(root, '.dyimg', 'img')
-        pic = (img[0].attr('src') or '') if img else ''
-
-        yp = select(root, '.yp_context')
-        content = yp[0].text() if yp else ''
-
-        vod = {
-            'vod_id': vid,
-            'vod_name': name,
-            'vod_pic': self.full_url(pic),
-            'type_name': li_text(3),
-            'vod_year': li_text(4),
-            'vod_area': '',
-            'vod_remarks': li_text(6),
-            'vod_actor': li_text(1),
-            'vod_director': li_text(2),
-            'vod_content': content,
-            'vod_play_from': '',
-            'vod_play_url': '',
-        }
-
-        tabs = [i.text() for i in select(root, '.mi_paly_box', '.ypxingq_t')]
-        if not tabs:
-            tabs = [i.text() for i in select(root, '.ypxingq_t')]
-
-        play_lists = []
-        play_uls = select(root, '.paly_list_btn')
-        for ul in play_uls:
-            items = []
-            for i, a in enumerate(select(ul, 'a')):
-                if i == 0:          # 原规则 a:gt(0),跳过第一个
-                    continue
-                title = a.text()
-                href = self.full_url(a.attr('href') or '')
-                if href:
-                    items.append(f'{title}${href}')
-            play_lists.append('#'.join(items))
-
-        if play_lists and len(tabs) != len(play_lists):
-            # 线路名和线路组数量对不上时补齐,否则客户端会错位/空播
-            if len(tabs) < len(play_lists):
-                tabs = tabs + [f'线路{i + 1}' for i in range(len(tabs), len(play_lists))]
-            else:
-                tabs = tabs[:len(play_lists)]
-
-        vod['vod_play_from'] = '$$$'.join(tabs)
-        vod['vod_play_url'] = '$$$'.join(play_lists)
-        return {'list': [vod]}
-
-    def searchContent(self, key, quick, pg="1"):
-        url = f'{self.host}dsshiyisc/{quote(key)}----------{pg}---.html'
-        html = self.get_html(url)
-        videos = []
-        if html:
-            videos = self.getlist(select(parse(html), '.mrb', 'ul', 'li'))
-        return {'list': videos, 'page': pg}
-
-    def playerContent(self, flag, id, vipFlags):
-        play_url = self.full_url(id)
-        p = 0
-        if '.m3u8' in play_url:
-            return {'parse': p, 'url': play_url, 'header': self.headers}
-
-        html = self.get_html(play_url)
-        m = re.search(r'"url"\s*:\s*"([^"]+\.m3u8[^"]*)"', html)
-        if m:
-            real = m.group(1).replace('\\/', '/')
-            return {'parse': p, 'url': real, 'header': self.headers}
-        return {'parse': p, 'url': play_url, 'header': self.headers}
-
-    def localProxy(self, param):
-        return None
+# 过滤选项按实际分类页中可见的导航字段整理。过滤 URL 由站点 dsshiyisw 路由生成。
+FILTERS = {
+    "1": {
+        "class": ["全部", "喜剧", "爱情", "恐怖", "动作", "科幻", "剧情", "战争", "警匪", "犯罪", "动画", "奇幻", "武侠", "冒险", "枪战", "悬疑", "惊悚", "经典", "青春", "文艺", "微电影", "古装", "历史", "运动", "农村", "网络电影"],
+        "year": ["全部"] + [str(y) for y in range(2026, 2009, -1)],
+        "area": ["全部", "大陆", "香港", "台湾", "美国", "法国", "英国", "日本", "韩国", "德国", "泰国", "印度", "意大利", "西班牙", "加拿大", "其他"],
+        "lang": ["全部", "国语", "英语", "粤语", "闽南语", "韩语", "日语", "法语", "德语", "其它"],
+    },
+    "2": {
+        "class": ["全部", "古装", "战争", "青春偶像", "喜剧", "家庭", "犯罪", "动作", "奇幻", "剧情", "历史", "经典", "乡村", "情景", "商战", "网剧", "其他"],
+        "year": ["全部"] + [str(y) for y in range(2026, 2003, -1)],
+        "area": ["全部", "内地", "韩国", "香港", "台湾", "日本", "美国", "泰国", "英国", "新加坡", "其他"],
