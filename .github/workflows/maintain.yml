@@ -63,7 +63,7 @@ jobs:
                       print("direct HTTP:", response.status, "bytes:", len(raw), "final:", response.geturl())
                       print("HTML head:", raw[:1200].replace("\\n", " "))
                       import re
-                      print("detail href matches:", len(re.findall(r'/voddetail/\\d+\\.html', raw, re.I)))
+                      print("detail href matches:", len(re.findall(r'/voddetail/\d+\.html', raw, re.I)))
                       print("image tags:", len(re.findall(r'<img\\b', raw, re.I)))
               except Exception as exc:
                   print("direct HTTP error:", repr(exc))
