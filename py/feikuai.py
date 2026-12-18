@@ -233,7 +233,7 @@ class Spider(BaseSpider):
                 poster = re.search(r"(?is)module-info-poster.{0,6000}?<img\b([^>]*)>", raw)
                 attrs = poster.group(1) if poster else ""
                 for attr in ("data-original", "data-remote", "data-local", "data-src", "data-lazy-src", "src"):
-                    pm = re.search(r"\b"+attr+r"""\\s*=\\s*["']([^"']+)["']""", attrs, re.I)
+                    pm = re.search(r"\b"+attr+r"""\s*=\s*["']([^"']+)["']""", attrs, re.I)
                     if pm:
                         candidate = absurl(pm.group(1), detail)
                         if candidate and not re.search(r"(?:placeholder|loading|blank|\.gif(?:[?#]|$))", candidate, re.I):
