@@ -318,7 +318,7 @@ class Spider(_BaseSpider):
         def is_media(url):
             value = str(url or "").strip()
             return bool(re.search(
-                r"\\.(?:m3u8|mp4|m4v|flv|mpd)(?:[?#]|$)",
+                r"\.(?:m3u8|mp4|m4v|flv|mpd)(?:[?#]|$)",
                 value, re.I
             ))
 
