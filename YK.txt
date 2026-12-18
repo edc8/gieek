@@ -75,7 +75,7 @@
       "key": "荐片",
       "name": "✈️丨YK荐片 丨 磁力",
       "type": 3,
-      "api": "csp_JianPian",
+      "api": "https://raw.githubusercontent.com/edc8/gieek/main/py/%E8%8D%90%E7%89%87.py",
       "ext": "",
       "searchable": 0,
       "quickSearch": 0,
