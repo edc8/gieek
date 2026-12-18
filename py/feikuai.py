@@ -149,7 +149,7 @@ class Spider(BaseSpider):
             if not candidates:
                 for im in re.finditer(r"(?is)<img\b([^>]*)>", body or ""):
                     attrs = im.group(1)
-                    sm = re.search(r"(?is)\b(?:data-original|data-src|data-lazy-src|data-echo|data-url|data-ks-lazyload|src)\s*=\s*['""]([^'""]+)['""]", attrs)
+                    sm = re.search(r"""(?is)\b(?:data-original|data-src|data-lazy-src|data-echo|data-url|data-ks-lazyload|src)\s*=\s*['"]([^'"]+)['"]""", attrs)
                     if sm: candidates.append((sm.group(1), "", ""))
             for src, alt, imgtitle in candidates:
                 candidate = absurl(src, base)
@@ -164,10 +164,10 @@ class Spider(BaseSpider):
         if raw:
             for am in re.finditer(r"(?is)<a\b([^>]*)>(.*?)</a\s*>", raw):
                 attrs, body = am.group(1), am.group(2)
-                hm = re.search(r"(?is)\bhref\s*=\s*['""]([^'""]+)['""]", attrs)
+                hm = re.search(r"""(?is)\bhref\s*=\s*['"]([^'"]+)['"]""", attrs)
                 if not hm or not re.search(r"/voddetail/\d+\.html", hm.group(1), re.I):
                     continue
-                tm = re.search(r"(?is)\btitle\s*=\s*['""]([^'""]+)['""]", attrs)
+                tm = re.search(r"""(?is)\btitle\s*=\s*['"]([^'"]+)['"]""", attrs)
                 add_card(hm.group(1), html.unescape(tm.group(1)) if tm else "", body)
         return out
     def homeContent(self, filter):
