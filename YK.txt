@@ -158,15 +158,6 @@
       "ext": ""
     },
     {
-      "key": "追影",
-      "name": "✈️YK┃追影┃资源",
-      "type": 3,
-      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E8%BF%BD%E5%BD%B1.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
       "key": "动漫共和国",
       "name": "✈️YK┃动漫共和国┃资源",
       "type": 3,
