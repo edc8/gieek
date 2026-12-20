@@ -183,7 +183,7 @@ class Spider(_BaseSpider):
         }
 
     def homeContent(self, filter):
-        data = self._api({"ac": "list", "pg": 1, "pagesize": PAGE_SIZE})
+        data = self._api({"ac": "detail", "pg": 1, "pagesize": PAGE_SIZE})
         result = []
         for item in self._items(data):
             vod = self._vod_item(item)
@@ -200,7 +200,7 @@ class Spider(_BaseSpider):
             page = max(1, int(pg or 1))
         except Exception:
             page = 1
-        params = {"ac": "list", "t": _text(tid) or "1",
+        params = {"ac": "detail", "t": _text(tid) or "1",
                   "pg": page, "pagesize": PAGE_SIZE}
         ext = {}
         if isinstance(extend, dict):
@@ -239,7 +239,7 @@ class Spider(_BaseSpider):
             page = max(1, int(pg or 1))
         except Exception:
             page = 1
-        data = self._api({"ac": "list", "wd": keyword,
+        data = self._api({"ac": "detail", "wd": keyword,
                           "pg": page, "pagesize": PAGE_SIZE})
         result = []
         for item in self._items(data):
@@ -268,8 +268,10 @@ class Spider(_BaseSpider):
             vod = self._vod_item(item)
             if not vod:
                 continue
-            froms = _text(item.get("vod_play_from")).split("$$$")
-            groups = _text(item.get("vod_play_url")).split("$$$")
+            # MacCMS JSON 常把线路名的 $$ 转成逗号，但播放地址仍以 $$ 分组。
+            raw_froms = _text(item.get("vod_play_from"))
+            froms = re.split(r"\s*(?:\$\$\$|,)\s*", raw_froms)
+            groups = _text(item.get("vod_play_url")).split("$$")
             play_from, play_url = [], []
             for index in range(min(len(froms), len(groups))):
                 source = _text(froms[index]) or ("线路" + str(index + 1))
