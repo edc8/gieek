@@ -175,14 +175,13 @@
       "filterable": 1
     },
     {
-      "key": "9tvs",
+      "key": "哩哩影视",
       "name": "✈️YK┃哩哩影视┃资源",
       "type": 3,
-      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/9tvs.py",
+      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E5%93%A9%E5%93%A9%E5%BD%B1%E8%A7%86.py",
       "searchable": 1,
       "quickSearch": 1,
-      "filterable": 1,
-      "ext": ""
+      "filterable": 1
     }
   ],
   "flags": [

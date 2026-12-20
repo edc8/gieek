@@ -58,6 +58,9 @@
     },
     "飞快TV": {
       "py_file": "飞快TV.py"
+    },
+    "哩哩影视": {
+      "py_file": "哩哩影视.py"
     }
   },
   "new_site_defaults": {
