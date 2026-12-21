@@ -73,14 +73,13 @@
     },
     {
       "key": "荐片",
-      "name": "✈️丨YK荐片 丨 磁力",
+      "name": "🏆荐片(SP)",
       "type": 3,
       "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E8%8D%90%E7%89%87.py",
-      "ext": "",
-      "searchable": 0,
-      "quickSearch": 0,
+      "searchable": 1,
+      "quickSearch": 1,
       "filterable": 1,
-      "category": "网盘/磁力"
+      "changeable": 1
     },
     {
       "key": "量子资源",
