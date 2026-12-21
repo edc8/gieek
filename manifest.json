@@ -61,6 +61,9 @@
     },
     "哩哩影视": {
       "py_file": "哩哩影视.py"
+    },
+    "独播库": {
+      "py_file": "独播库.py"
     }
   },
   "new_site_defaults": {
