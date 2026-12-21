@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
-# FongMi / CatVod Python Spider — 荐片 (对齐 csp_Jianpian)
-# 返回 dict；播放源来自 btbo_downlist（FTP/迅雷，前缀 tvbox-xg:）
-# 域名默认 http://api2.rinhome.com，可用 ext 覆盖
+# FongMi / CatVod Python Spider — 荐片
+# 对齐用户提供的 drpy rule：
+#   host = http://api2.rinhome.com
+#   详情 new_ftp_list / new_m3u8_list
+#   边下边播 → tvbox-xg: + ftp
+#   在线点播 → m3u8 直链
 #
 # 配置：
 # {
@@ -23,19 +26,21 @@ import re
 
 from base.spider import Spider
 
-# 与官方 JAR 一致
-UA = "jianpian-android/360"
+UA = "jianpian-android/350"
 JPAUTH = "y261ow7kF2dtzlxh1GS9EB8nbTxNmaK/QQIAjctlKiEv"
 DEFAULT_HOST = "http://api2.rinhome.com"
-# 图片防盗链后缀（官方 Data.getThumbnail）
-PIC_SUFFIX = "@Referer=www.jianpianapp.com@User-Agent=jianpian-version362"
+# rule 里首页推荐用的备用域
+HOME_TAG_URL = (
+    "https://yjpapipxblwdohpakljwg.hxhzs.com/api/tag/hand"
+    "?code=unknown601193cf375db73d&channel=wandoujia"
+)
+PIC_SUFFIX = "@Referer=www.jianpianapp.com@User-Agent=jianpian-version353"
 
 
 class Spider(Spider):
 
     def init(self, extend=""):
         self.base = DEFAULT_HOST
-        self.img_domain = ""
         ext = (extend or "").strip()
         if ext.startswith("{"):
             try:
@@ -53,11 +58,14 @@ class Spider(Spider):
         return {
             "User-Agent": UA,
             "JPAUTH": JPAUTH,
-            "Referer": self.base + "/",
+            "Referer": "www.jianpianapp.com",
         }
 
     def _get(self, path, params=None):
-        url = path if path.startswith("http") else (self.base.rstrip("/") + path)
+        if path.startswith("http"):
+            url = path
+        else:
+            url = self.base.rstrip("/") + path
         if params:
             qs = "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in params.items())
             url = url + ("&" if "?" in url else "?") + qs
@@ -89,7 +97,7 @@ class Spider(Spider):
         if p.startswith("//"):
             p = "https:" + p
         if not p.startswith("http"):
-            p = urljoin((self.img_domain or self.base) + "/", p.lstrip("/"))
+            p = urljoin(self.base + "/", p.lstrip("/"))
         if "@Referer=" not in p:
             p = p + PIC_SUFFIX
         return p
@@ -101,217 +109,230 @@ class Spider(Spider):
             return str(obj.get("title") or obj.get("name") or "").strip()
         return str(obj).strip()
 
-    def _join_values(self, items):
-        if not items:
-            return ""
-        parts = []
-        for it in items:
-            if isinstance(it, dict):
-                t = it.get("title") or it.get("name") or ""
-            else:
-                t = str(it or "")
-            t = t.strip()
-            if t:
-                parts.append(t)
-        return " ".join(parts)
-
     def _vod_item(self, row):
         if not isinstance(row, dict):
             return None
-        vid = row.get("jump_id") or row.get("id") or row.get("video_id") or ""
+        vid = row.get("id") or row.get("jump_id") or row.get("video_id") or ""
         if vid is None or str(vid) == "":
             return None
         name = (row.get("title") or row.get("name") or "").strip()
-        pic = row.get("thumbnail") or row.get("path") or row.get("pic") or ""
-        remarks = row.get("mask") or self._title_of(row.get("playlist")) or row.get("score") or ""
+        pic = row.get("path") or row.get("thumbnail") or row.get("pic") or ""
+        remarks = ""
+        pl = row.get("playlist")
+        if isinstance(pl, dict):
+            remarks = self._title_of(pl)
+        elif pl:
+            remarks = str(pl)
+        if not remarks:
+            remarks = str(row.get("mask") or row.get("score") or "").strip()
         return {
             "vod_id": str(vid),
             "vod_name": name,
             "vod_pic": self._pic(pic),
-            "vod_remarks": str(remarks).strip(),
+            "vod_remarks": remarks,
         }
 
-    def _play_from_btbo(self, data):
+    def _play_url_fix(self, url):
         """
-        官方 Data.getPlayUrl()：
-          btbo_downlist[].val ，并把 ftp 换成 tvbox-xg:ftp
-        val 常已是「清晰度$ftp://...」
+        rule lists:
+          m3u8 → 原样（可加 play_url 前缀，这里直链）
+          非 m3u8 → tvbox-xg: + url
         """
-        lst = data.get("btbo_downlist") or data.get("btboDownlist") or []
-        if not isinstance(lst, list):
-            return "", ""
-        parts = []
-        for item in lst:
-            if isinstance(item, dict):
-                val = item.get("val") or item.get("url") or item.get("path") or ""
-            else:
-                val = str(item or "")
-            val = str(val).strip()
-            if not val:
-                continue
-            val = val.replace("ftp://", "tvbox-xg:ftp://").replace("FTP://", "tvbox-xg:ftp://")
-            if "$" not in val:
-                val = "播放$%s" % val
-            val = val.replace("#", "＃")
-            parts.append(val)
-        if not parts:
-            return "", ""
-        return "荐片", "#".join(parts)
+        u = str(url or "").strip()
+        if not u:
+            return ""
+        if "m3u8" in u.lower():
+            return u
+        if u.startswith("tvbox-xg:"):
+            return u
+        if u.startswith("ftp://") or u.startswith("FTP://"):
+            return "tvbox-xg:" + u
+        # 其它直链仍加 xg 前缀（与 rule 一致）
+        return "tvbox-xg:" + u
 
-    def _play_from_sources(self, data):
-        sources = (
-            data.get("source_list")
-            or data.get("playlist")
-            or data.get("play_list")
-            or data.get("video_list")
-            or []
-        )
-        if isinstance(sources, dict):
-            sources = [sources]
-        if not isinstance(sources, list) or not sources:
-            single = data.get("bturl") or data.get("magnet") or data.get("url") or ""
-            if single:
-                s = str(single).replace("ftp://", "tvbox-xg:ftp://")
-                return "荐片", "播放$%s" % s
-            return "", ""
-        froms, groups = [], []
-        for src in sources:
-            if not isinstance(src, dict):
-                continue
-            name = (src.get("name") or src.get("source_name") or "线路").strip() or "线路"
-            eps = src.get("list") or src.get("episodes") or src.get("urls") or []
-            if isinstance(eps, dict):
-                eps = list(eps.values())
+    def _build_play(self, data):
+        """
+        rule 二级 tabs/lists：
+          have_ftp_ur == 1 → 边下边播超清版 ← new_ftp_list
+          have_m3u8_ur == 1 → 在线点播普清版 ← new_m3u8_list
+        兼容旧字段 btbo_downlist / source_list
+        """
+        froms = []
+        groups = []
+
+        def pack_list(items, name):
             segs = []
-            for i, ep in enumerate(eps or []):
-                if isinstance(ep, str):
-                    v = ep.replace("ftp://", "tvbox-xg:ftp://")
-                    if "$" not in v:
-                        v = "第%d集$%s" % (i + 1, v)
-                    segs.append(v.replace("#", "＃"))
+            for it in items or []:
+                if not isinstance(it, dict):
                     continue
-                if not isinstance(ep, dict):
+                title = str(it.get("title") or it.get("name") or "播放").strip() or "播放"
+                title = title.replace("#", "＃").replace("$", "＄")
+                raw = it.get("url") or it.get("val") or it.get("path") or ""
+                if not raw:
                     continue
-                en = str(ep.get("name") or ep.get("title") or ("第%d集" % (i + 1)))
-                en = en.replace("#", "＃").replace("$", "＄")
-                eu = str(
-                    ep.get("url")
-                    or ep.get("play_url")
-                    or ep.get("bturl")
-                    or ep.get("val")
-                    or ep.get("path")
-                    or ""
-                )
-                if not eu:
-                    continue
-                eu = eu.replace("ftp://", "tvbox-xg:ftp://")
-                segs.append("%s$%s" % (en, eu))
+                segs.append("%s$%s" % (title, self._play_url_fix(raw)))
             if segs:
                 froms.append(name)
                 groups.append("#".join(segs))
+
+        # 官方 rule 主路径
+        try:
+            have_ftp = int(data.get("have_ftp_ur") or 0)
+        except Exception:
+            have_ftp = 1 if data.get("have_ftp_ur") else 0
+        try:
+            have_m3u8 = int(data.get("have_m3u8_ur") or 0)
+        except Exception:
+            have_m3u8 = 1 if data.get("have_m3u8_ur") else 0
+
+        ftp_list = data.get("new_ftp_list") or data.get("ftp_list") or []
+        m3u_list = data.get("new_m3u8_list") or data.get("m3u8_list") or []
+
+        if have_ftp and ftp_list:
+            pack_list(ftp_list, "边下边播超清版")
+        if have_m3u8 and m3u_list:
+            pack_list(m3u_list, "在线点播普清版")
+
+        # 无标志时仍尝试列表
+        if not froms:
+            if ftp_list:
+                pack_list(ftp_list, "边下边播超清版")
+            if m3u_list:
+                pack_list(m3u_list, "在线点播普清版")
+
+        # 兼容旧 btbo_downlist
+        if not froms:
+            btbo = data.get("btbo_downlist") or []
+            segs = []
+            for it in btbo:
+                if isinstance(it, dict):
+                    val = it.get("val") or it.get("url") or ""
+                else:
+                    val = str(it or "")
+                val = str(val).strip()
+                if not val:
+                    continue
+                if "$" in val:
+                    name, _, link = val.partition("$")
+                    segs.append("%s$%s" % (name.replace("#", "＃"), self._play_url_fix(link)))
+                else:
+                    segs.append("播放$%s" % self._play_url_fix(val))
+            if segs:
+                froms.append("荐片")
+                groups.append("#".join(segs))
+
         if not froms:
             return "", ""
         return "$$$".join(froms), "$$$".join(groups)
 
     def _detail_item(self, data):
         item = self._vod_item(data) or {
-            "vod_id": str(data.get("jump_id") or data.get("id") or ""),
+            "vod_id": str(data.get("id") or data.get("jump_id") or ""),
             "vod_name": (data.get("title") or "").strip(),
             "vod_pic": self._pic(data.get("thumbnail") or data.get("path") or ""),
             "vod_remarks": str(data.get("mask") or "").strip(),
         }
         desc = data.get("description") or data.get("desc") or ""
         desc = str(desc).replace("　", "").strip()
-        if hasattr(self, "removeHtmlTags"):
-            try:
-                desc = self.removeHtmlTags(desc)
-            except Exception:
-                desc = re.sub(r"<[^>]+>", "", desc)
-        else:
-            desc = re.sub(r"<[^>]+>", "", desc)
+        desc = re.sub(r"<[^>]+>", "", desc)
 
-        play_from, play_url = self._play_from_btbo(data)
-        if not play_url:
-            play_from, play_url = self._play_from_sources(data)
-
+        play_from, play_url = self._build_play(data)
         item.update({
-            "type_name": self._join_values(data.get("types")),
+            "type_name": "",
             "vod_year": self._title_of(data.get("year")),
             "vod_area": self._title_of(data.get("area")),
-            "vod_actor": self._join_values(data.get("actors")),
-            "vod_director": self._join_values(data.get("directors")),
+            "vod_actor": "",
+            "vod_director": "",
             "vod_content": desc,
             "vod_play_from": play_from or "荐片",
             "vod_play_url": play_url,
         })
         return item
 
+    # -------------------- 契约 --------------------
+
     def homeContent(self, filter):
+        # rule: 电影&电视剧&动漫&综艺&全部 → 1&2&3&4&0
         classes = [
-            {"type_id": "0", "type_name": "全部"},
             {"type_id": "1", "type_name": "电影"},
             {"type_id": "2", "type_name": "电视剧"},
             {"type_id": "3", "type_name": "动漫"},
             {"type_id": "4", "type_name": "综艺"},
+            {"type_id": "0", "type_name": "全部"},
         ]
         result = {"class": classes, "list": []}
         if filter:
-            area = [
+            # 与 rule filter 一致（年代用站点内部 id）
+            year = [
                 {"n": "全部", "v": "0"},
-                {"n": "国产", "v": "1"},
-                {"n": "香港", "v": "2"},
-                {"n": "台湾", "v": "3"},
-                {"n": "美国", "v": "4"},
-                {"n": "韩国", "v": "5"},
-                {"n": "日本", "v": "6"},
-            ]
-            year = [{"n": "全部", "v": "0"}] + [
-                {"n": str(y), "v": str(y)} for y in range(2026, 1999, -1)
+                {"n": "2023", "v": "153"},
+                {"n": "2022", "v": "101"},
+                {"n": "2021", "v": "118"},
+                {"n": "2020", "v": "16"},
+                {"n": "2019", "v": "7"},
+                {"n": "2018", "v": "2"},
+                {"n": "2017", "v": "3"},
+                {"n": "2016", "v": "22"},
             ]
             sort = [
-                {"n": "最热", "v": "hot"},
-                {"n": "最新", "v": "updata"},
+                {"n": "热门", "v": "hot"},
                 {"n": "评分", "v": "rating"},
+                {"n": "更新", "v": "update"},
             ]
             filters = {}
             for c in classes:
                 filters[c["type_id"]] = [
-                    {"key": "area", "name": "地区", "value": area},
-                    {"key": "year", "name": "年份", "value": year},
-                    {"key": "by", "name": "排序", "value": sort},
+                    {"key": "year", "name": "年代", "value": year},
+                    {"key": "sort", "name": "排序", "value": sort},
                 ]
             result["filters"] = filters
         return result
 
     def homeVideoContent(self):
-        data = self._get(
-            "/api/slide/list",
-            {"code": "unknown9039b6856c3a3306", "pos_id": "888", "channel": "wandoujia"},
-        )
+        # 优先 rule homeUrl，失败回退 host 下 slide
+        data = self._get(HOME_TAG_URL)
         items = []
-        rows = (data or {}).get("data") if isinstance(data, dict) else None
-        for r in rows or []:
-            v = self._vod_item(r)
-            if v:
-                items.append(v)
+        if isinstance(data, dict):
+            # rule 推荐: json:.video;*;*;*;*
+            rows = data.get("video") or data.get("data") or []
+            if isinstance(rows, dict):
+                rows = rows.get("video") or rows.get("list") or []
+            for r in rows or []:
+                v = self._vod_item(r)
+                if v:
+                    items.append(v)
+        if not items:
+            data = self._get(
+                "/api/slide/list",
+                {
+                    "code": "unknown9039b6856c3a3306",
+                    "pos_id": "888",
+                    "channel": "wandoujia",
+                },
+            )
+            rows = (data or {}).get("data") if isinstance(data, dict) else None
+            for r in rows or []:
+                v = self._vod_item(r)
+                if v:
+                    items.append(v)
         return {"list": items}
 
     def categoryContent(self, tid, pg, filter, extend):
         pg = str(pg or "1")
         tid = str(tid or "0")
         extend = extend or {}
-        area = str(extend.get("area") or "0")
         year = str(extend.get("year") or "0")
-        by = str(extend.get("by") or "hot")
+        # rule filter_url: sort={{fl.sort or "hot"}}&year=...
+        sort = str(extend.get("sort") or extend.get("by") or "hot")
         data = self._get(
             "/api/crumb/list",
             {
-                "area": area,
+                "area": "0",
                 "category_id": tid,
                 "page": pg,
                 "type": "0",
                 "limit": "24",
-                "sort": by,
+                "sort": sort,
                 "year": year,
             },
         )
@@ -339,6 +360,7 @@ class Spider(Spider):
         if not vid:
             return {"list": []}
 
+        # rule detailUrl
         data = self._get(
             "/api/node/detail",
             {"channel": "wandoujia", "token": "", "id": vid},
@@ -347,7 +369,7 @@ class Spider(Spider):
         if isinstance(data, dict):
             node = data.get("data") if isinstance(data.get("data"), dict) else data
 
-        if not node or not (node.get("btbo_downlist") or node.get("title")):
+        if not node:
             data2 = self._get("/api/video/detailv2", {"id": vid})
             if isinstance(data2, dict) and isinstance(data2.get("data"), dict):
                 node = data2["data"]
@@ -359,12 +381,7 @@ class Spider(Spider):
 
     def searchContent(self, key, quick, pg="1"):
         pg = str(pg or "1")
-        data = self._get("/api/video/search", {"page": pg, "key": key})
-        if not data or not (isinstance(data, dict) and data.get("data")):
-            data = self._get(
-                "/api/v2/search/videoV2",
-                {"key": key, "category_id": "88", "page": pg, "pageSize": "20"},
-            )
+        data = self._get("/api/video/search", {"key": key, "page": pg})
         items = []
         rows = (data or {}).get("data") if isinstance(data, dict) else None
         for r in rows or []:
@@ -382,6 +399,7 @@ class Spider(Spider):
         }
 
     def playerContent(self, flag, id, vipFlags):
+        # rule play_json: parse:0, jx:0
         url = str(id or "").strip()
         if url.startswith("//"):
             url = "https:" + url
