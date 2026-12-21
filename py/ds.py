@@ -1,3 +1,15 @@
+# coding=utf-8
+"""毒舌电影 www.dushe05.com - FongMi / 影视仓 / OK影视 Python Spider
+
+原 m.xnhrsb.com (dsshiyi 路由) 已失效，已切换至新站：
+  分类: /channel/{id}.html
+  筛选: /show/{tid}-{class}-{area}---{sort}-{page}.html
+  详情: /detail/{id}.html
+  播放: /play/{id}-{sid}-{nid}.html  （页内 playSource.src 直链 m3u8）
+  搜索: /search?k=关键词
+
+契约：返回 dict；域名从 init(extend) 取。
+"""
 import gzip
 import html
 import json
@@ -255,6 +267,17 @@ class Spider(_BaseSpider):
             return "https:" + u
         return urljoin(self.site + "/", u)
 
+    def _pic(self, url):
+        """封面防盗链：补全绝对地址并带 Referer，兼容 TVBox/FongMi 的 @Referer= 后缀。"""
+        u = self._abs(url)
+        if not u:
+            return ""
+        # 已带后缀则不重复
+        if "@Referer=" in u or "@User-Agent=" in u:
+            return u
+        # TVBox/FongMi 图片防盗链约定：url@Referer=...@User-Agent=...
+        return "%s@Referer=%s/@User-Agent=%s" % (u, self.site.rstrip("/"), UA)
+
     def isVideoFormat(self, url, *args, **kwargs):
         return bool(re.search(r"\.(m3u8|mp4|mpd|flv|ts)(\?|#|$)", str(url or ""), re.I))
 
@@ -324,7 +347,7 @@ class Spider(_BaseSpider):
             cards[vid] = {
                 "vod_id": vid,
                 "vod_name": name,
-                "vod_pic": self._abs(pic),
+                "vod_pic": self._pic(pic),
                 "vod_remarks": remarks,
             }
         if not cards:
@@ -629,7 +652,7 @@ class Spider(_BaseSpider):
                     {
                         "vod_id": vid,
                         "vod_name": title,
-                        "vod_pic": self._abs(pic),
+                        "vod_pic": self._pic(pic),
                         "vod_year": year,
                         "vod_area": area,
                         "vod_actor": actor,
