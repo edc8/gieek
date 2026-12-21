@@ -1,46 +1,24 @@
 # -*- coding: utf-8 -*-
-"""荐片 Spider - csp_Jianpian 动态域名版，适配蜜蜂/FongMi Python Spider。"""
+"""荐片 Python Spider：按 base.spider.Spider / Chaquopy 宿主接口实现。"""
 import json
 import random
 import string
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
-try:
-    from base.spider import Spider as BaseSpider
-except Exception:
-    class BaseSpider(object):
-        def __init__(self):
-            self.net = None
-
-        def init(self, extend=""):
-            return None
-
-        def destroy(self):
-            return None
-
-        def isVideoFormat(self, url):
-            return False
-
-        def manualVideoCheck(self):
-            return False
-
-        def action(self, action):
-            return {}
-
-        def localProxy(self, param):
-            return [404, "text/plain", ""]
+from base.spider import Spider as BaseSpider
 
 DNS_URL = "https://dns.alidns.com/resolve?name=swrdsfeiujo25sw.cc&type=TXT"
 UA = ("Mozilla/5.0 (Linux; Android 7.1.2; V2049A Build/UP1A.231005.007; wv) "
       "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/81.0.4044.117 "
       "Mobile Safari/537.36;webank/h5face;webank/1.0;netType:NETWORK_WIFI;"
       "appVersion:422;packageName:com.jp3.xg3")
-CLASSES = [{"type_id": "1", "type_name": "电影"},
-           {"type_id": "2", "type_name": "电视剧"},
-           {"type_id": "3", "type_name": "动漫"},
-           {"type_id": "4", "type_name": "综艺"},
-           {"type_id": "67", "type_name": "短剧"}]
+CLASSES = [
+    {"type_id": "1", "type_name": "电影"},
+    {"type_id": "2", "type_name": "电视剧"},
+    {"type_id": "3", "type_name": "动漫"},
+    {"type_id": "4", "type_name": "综艺"},
+    {"type_id": "67", "type_name": "短剧"},
+]
 AREAS = [("0", "全部"), ("1", "国产"), ("3", "中国香港"), ("6", "中国台湾"),
          ("5", "美国"), ("18", "韩国"), ("2", "日本")]
 YEARS = [("0", "全部")] + [(str(y), str(y)) for y in range(2026, 2015, -1)]
@@ -50,78 +28,90 @@ SHORT_CATEGORIES = [("0", "全部"), ("1", "言情"), ("2", "爱情"), ("3", "�
                     ("8", "总裁"), ("9", "家庭"), ("10", "悬疑"), ("11", "其他")]
 
 
+def _text(value):
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return str(value)
+
+
+def _page(value):
+    try:
+        return max(1, int(value or 1))
+    except Exception:
+        return 1
+
+
 class Spider(BaseSpider):
     def __init__(self):
-        try:
-            super(Spider, self).__init__()
-        except Exception:
-            pass
-        self.host, self.image_host, self.extend = "", "", ""
-
-    def init(self, extend=""):
-        # 初始化阶段不发网络请求，避免 DNS 超时导致宿主判定加载失败。
-        if isinstance(extend, dict):
-            self.extend = extend
-        elif isinstance(extend, str) and extend.strip():
-            try:
-                self.extend = json.loads(extend)
-            except Exception:
-                self.extend = extend
-        else:
-            self.extend = {}
-        return None
-
-    def getDependence(self):
-        return ""
-
-    def destroy(self):
-        self.host, self.image_host = "", ""
-        return None
-
-    def action(self, action):
-        return {}
+        super(Spider, self).__init__()
+        self.host = ""
+        self.image_host = ""
+        self.extend = {}
+        self.timeout = 12
+        self.last_error = ""
 
     def getName(self):
         return "荐片"
 
+    def getDependence(self):
+        return []
+
+    def init(self, extend=""):
+        # 初始化阶段不联网；避免动态 DNS 超时被宿主误判为加载失败。
+        if isinstance(extend, dict):
+            self.extend = extend
+        elif isinstance(extend, str) and extend.strip():
+            try:
+                value = json.loads(extend)
+                self.extend = value if isinstance(value, dict) else {}
+            except Exception:
+                self.extend = {}
+        else:
+            self.extend = {}
+        self.timeout = _page(self.extend.get("timeout", 12))
+        return None
+
+    def destroy(self):
+        self.host = ""
+        self.image_host = ""
+        self.last_error = ""
+        return None
+
+    def action(self, action):
+        return "{}"
+
     def isVideoFormat(self, url):
-        value = str(url or "").lower()
-        return any(x in value for x in (".m3u8", ".mp4", ".flv", ".mpd"))
+        value = _text(url).lower()
+        return any(ext in value for ext in (".m3u8", ".mp4", ".flv", ".mpd"))
 
     def manualVideoCheck(self):
         return False
 
-    @staticmethod
-    def _random_subdomain():
-        alphabet = string.ascii_lowercase + string.digits
-        return "".join(random.choice(alphabet) for _ in range(6))
+    def _log_error(self, message):
+        self.last_error = _text(message)
+        try:
+            self.log("荐片: " + self.last_error)
+        except Exception:
+            pass
 
-    def _request_raw(self, url, timeout=10):
-        headers = {"User-Agent": UA, "Accept": "application/json, text/plain, */*"}
-        net = getattr(self, "net", None)
-        if net is not None and hasattr(net, "req"):
-            response = net.req(url, {"headers": headers,
-                                     "timeout": timeout * 1000,
-                                     "callTimeout": (timeout + 2) * 1000})
-            if not isinstance(response, dict):
-                raise RuntimeError("网络模块返回格式异常")
-            if response.get("error"):
-                raise RuntimeError(str(response.get("error")))
-            code = response.get("code")
-            try:
-                if code is not None and int(code) >= 400:
-                    raise RuntimeError("HTTP " + str(code))
-            except (TypeError, ValueError):
-                pass
-            raw = response.get("content", "")
-        else:
-            request = Request(url, headers=headers)
-            with urlopen(request, timeout=timeout) as response:
-                raw = response.read()
-        if isinstance(raw, bytes):
-            raw = raw.decode("utf-8", "replace")
-        if isinstance(raw, (dict, list)):
-            return raw
+    def _request_raw(self, url, timeout=None):
+        headers = {
+            "User-Agent": UA,
+            "Accept": "application/json, text/plain, */*",
+            "Referer": "https://www.jianpianapp.com/",
+        }
+        # 蜜蜂/FongMi Python Spider 的标准网络入口是基类 fetch，
+        # 不依赖未公开的 self.net.req，也不使用 urllib 另开网络栈。
+        response = self.fetch(url, headers=headers, timeout=timeout or self.timeout)
+        if response is None:
+            raise RuntimeError("fetch 返回空响应")
+        if isinstance(response, (dict, list)):
+            return response
+        if not isinstance(response, (str, bytes)):
+            response = getattr(response, "text", response)
+        raw = _text(response).strip()
         if not raw:
             raise RuntimeError("接口返回空内容")
         try:
@@ -129,63 +119,69 @@ class Spider(BaseSpider):
         except Exception:
             return raw
 
+    def _json_url(self, url, timeout=None):
+        data = self._request_raw(url, timeout)
+        if isinstance(data, str):
+            raise RuntimeError("接口返回非 JSON: " + data[:160])
+        if not isinstance(data, dict):
+            raise RuntimeError("接口 JSON 结构异常")
+        status = data.get("status")
+        if status not in (None, 0, 1, 200, "0", "1", "200", "success"):
+            raise RuntimeError(_text(data.get("msg") or data.get("message") or status))
+        return data
+
+    @staticmethod
+    def _random_subdomain():
+        alphabet = string.ascii_lowercase + string.digits
+        return "".join(random.choice(alphabet) for _ in range(6))
+
+    def _init_hosts(self):
+        if self.host:
+            return
+        dns = self._request_raw(DNS_URL, 8)
+        answers = dns.get("Answer", []) if isinstance(dns, dict) else []
+        domains = []
+        for answer in answers:
+            if not isinstance(answer, dict):
+                continue
+            value = _text(answer.get("data")).strip().strip('"').strip("'")
+            for domain in value.split(","):
+                domain = domain.strip().strip(".")
+                if domain and "." in domain and domain not in domains:
+                    domains.append(domain)
+        if not domains:
+            raise RuntimeError("DNS TXT 未返回可用域名")
+
+        last_error = ""
+        for domain in domains:
+            candidate = "https://" + self._random_subdomain() + "." + domain
+            try:
+                cfg = self._json_url(
+                    candidate + "/api/v2/settings/resourceDomainConfig", 8)
+                self.host = candidate
+                data = cfg.get("data") or {}
+                if isinstance(data, dict):
+                    images = _text(data.get("imgDomain")).split(",")
+                    image = (images[1] if len(images) > 1 else images[0]).strip() if images else ""
+                    if image.startswith(("http://", "https://")):
+                        self.image_host = image.rstrip("/")
+                    elif image:
+                        self.image_host = "https://" + image.strip("/")
+                return
+            except Exception as exc:
+                last_error = _text(exc)
+        raise RuntimeError("动态 API 域名不可用: " + (last_error or "无可用域名"))
+
     def _json(self, path, params=None):
         if not self.host:
             self._init_hosts()
         url = self.host.rstrip("/") + path
         if params:
             url += ("&" if "?" in url else "?") + urlencode(params)
-        data = self._request_raw(url, 12)
-        if isinstance(data, str):
-            raise RuntimeError("荐片接口返回非 JSON 数据")
-        if isinstance(data, dict):
-            status = data.get("status")
-            if status not in (None, 0, 1, 200, "0", "1", "200", "success"):
-                raise RuntimeError(str(data.get("msg") or data.get("message") or status))
-        return data
-
-    def _init_hosts(self):
-        if self.host:
-            return
-        try:
-            dns = self._request_raw(DNS_URL, 8)
-            answers = dns.get("Answer", []) if isinstance(dns, dict) else []
-            domains = []
-            for answer in answers:
-                value = str(answer.get("data", "")).strip().strip('"').strip("'")
-                for domain in value.split(","):
-                    domain = domain.strip().strip(".")
-                    if domain and "." in domain:
-                        domains.append(domain)
-            if not domains:
-                raise RuntimeError("DNS TXT 未返回可用域名")
-            candidates = ["https://" + self._random_subdomain() + "." + d for d in domains]
-            for candidate in candidates:
-                try:
-                    self._request_raw(candidate, 5)
-                    self.host = candidate
-                    break
-                except Exception:
-                    continue
-            if not self.host:
-                self.host = candidates[0]
-        except Exception as exc:
-            raise RuntimeError("荐片动态域名初始化失败: " + str(exc))
-        try:
-            config = self._json("/api/v2/settings/resourceDomainConfig")
-            data = config.get("data", {}) if isinstance(config, dict) else {}
-            image_domains = str(data.get("imgDomain") or "").split(",")
-            image = image_domains[1] if len(image_domains) > 1 else image_domains[0]
-            image = image.strip()
-            if image.startswith(("http://", "https://")):
-                self.image_host = image.rstrip("/")
-            elif image:
-                self.image_host = "https://" + image.strip("/")
-        except Exception:
-            self.image_host = ""
+        return self._json_url(url, self.timeout)
 
     def _image(self, path):
-        value = str(path or "").strip()
+        value = _text(path).strip()
         if not value:
             return ""
         if value.startswith(("http://", "https://")):
@@ -196,9 +192,7 @@ class Spider(BaseSpider):
 
     @staticmethod
     def _data_list(data):
-        if not isinstance(data, dict):
-            return []
-        value = data.get("data", [])
+        value = data.get("data", []) if isinstance(data, dict) else []
         return value if isinstance(value, list) else []
 
     def _vod(self, item, tid=None):
@@ -210,12 +204,16 @@ class Spider(BaseSpider):
             return None
         pic = self._image(item.get("path") or item.get("cover_image") or
                           item.get("thumbnail") or item.get("cover"))
-        remarks = item.get("mask") or item.get("score") or ""
         top = item.get("top_category") or {}
-        category = str(tid if tid is not None else (top.get("id", "1") if isinstance(top, dict) else "1"))
-        return {"vod_id": "%s$$$%s$$$%s$$$%s" % (vid, name, pic, category),
-                "vod_name": str(name), "vod_pic": pic, "vod_remarks": str(remarks),
-                "vod_content": str(item.get("description") or "")}
+        cat = tid if tid is not None else (
+            top.get("id", "1") if isinstance(top, dict) else "1")
+        return {
+            "vod_id": "%s$$$%s$$$%s$$$%s" % (vid, name, pic, cat),
+            "vod_name": _text(name),
+            "vod_pic": pic,
+            "vod_remarks": _text(item.get("mask") or item.get("score") or ""),
+            "vod_content": _text(item.get("description") or ""),
+        }
 
     @staticmethod
     def _values(items):
@@ -225,139 +223,193 @@ class Spider(BaseSpider):
         if str(tid) == "67":
             return [{"key": "category_id", "name": "短剧类型",
                      "value": self._values(SHORT_CATEGORIES)}]
-        return [{"key": "area", "name": "地区", "value": self._values(AREAS)},
-                {"key": "year", "name": "年代", "value": self._values(YEARS)},
-                {"key": "sort", "name": "排序", "value": self._values(SORTS)}]
+        return [
+            {"key": "area", "name": "地区", "value": self._values(AREAS)},
+            {"key": "year", "name": "年代", "value": self._values(YEARS)},
+            {"key": "sort", "name": "排序", "value": self._values(SORTS)},
+        ]
+
+    @staticmethod
+    def _dump(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    @staticmethod
+    def _empty_list():
+        return {"list": []}
 
     def homeContent(self, filter):
-        return {"class": CLASSES,
-                "filters": {x["type_id"]: self._filters(x["type_id"]) for x in CLASSES}}
+        return self._dump({
+            "class": CLASSES,
+            "filters": {x["type_id"]: self._filters(x["type_id"]) for x in CLASSES},
+        })
 
     def homeVideoContent(self):
-        data = self._json("/api/dyTag/list", {"category_id": 88})
-        videos = []
-        for group in self._data_list(data):
-            if isinstance(group, dict):
-                for item in group.get("dataList") or []:
-                    vod = self._vod(item, "1")
-                    if vod:
-                        videos.append(vod)
-        return {"list": videos}
+        try:
+            data = self._json("/api/dyTag/list", {"category_id": 88})
+            videos = []
+            for group in self._data_list(data):
+                if isinstance(group, dict):
+                    for item in group.get("dataList") or []:
+                        vod = self._vod(item, "1")
+                        if vod:
+                            videos.append(vod)
+            return self._dump({"list": videos})
+        except Exception as exc:
+            self._log_error(exc)
+            return self._dump(self._empty_list())
 
     def categoryContent(self, tid, pg, filter, extend):
-        page = max(1, int(pg or 1))
+        page = _page(pg)
         ext = extend if isinstance(extend, dict) else {}
-        if str(tid) == "67":
-            params = {"fcate_pid": ext.get("fcate_pid") or tid,
-                      "category_id": ext.get("category_id") or "0",
-                      "sort": ext.get("sort") or "update", "page": page}
-            data = self._json("/api/crumb/shortList", params)
-        else:
-            params = {"fcate_pid": ext.get("fcate_pid") or tid,
-                      "category_id": ext.get("category_id") or "0",
-                      "area": ext.get("area") or "0", "year": ext.get("year") or "0",
-                      "type": ext.get("type") or "0", "sort": ext.get("sort") or "update",
-                      "page": page}
-            data = self._json("/api/crumb/list", params)
-        result = []
-        for item in self._data_list(data):
-            vod = self._vod(item, tid)
-            if vod:
-                result.append(vod)
-        return {"list": result, "page": page, "pagecount": 9999,
-                "limit": len(result), "total": 9999 * max(1, len(result))}
+        try:
+            if str(tid) == "67":
+                params = {
+                    "fcate_pid": ext.get("fcate_pid") or tid,
+                    "category_id": ext.get("category_id") or "0",
+                    "sort": ext.get("sort") or "update",
+                    "page": page,
+                }
+                data = self._json("/api/crumb/shortList", params)
+            else:
+                params = {
+                    "fcate_pid": ext.get("fcate_pid") or tid,
+                    "category_id": ext.get("category_id") or "0",
+                    "area": ext.get("area") or "0",
+                    "year": ext.get("year") or "0",
+                    "type": ext.get("type") or "0",
+                    "sort": ext.get("sort") or "update",
+                    "page": page,
+                }
+                data = self._json("/api/crumb/list", params)
+            result = []
+            for item in self._data_list(data):
+                vod = self._vod(item, tid)
+                if vod:
+                    result.append(vod)
+            return self._dump({
+                "list": result, "page": page, "pagecount": 9999,
+                "limit": len(result), "total": 9999 * max(1, len(result)),
+            })
+        except Exception as exc:
+            self._log_error(exc)
+            return self._dump({
+                "list": [], "page": page, "pagecount": 0, "limit": 0, "total": 0,
+            })
 
     def searchContent(self, key, quick, pg="1"):
-        page = max(1, int(pg or 1))
-        data = self._json("/api/v2/search/videoV2",
-                          {"key": str(key or ""), "category_id": 88,
-                           "page": page, "pageSize": 20})
-        result = []
-        for item in self._data_list(data):
-            vod = self._vod(item)
-            if vod:
-                result.append(vod)
-        return {"list": result, "page": page, "pagecount": 9999,
-                "limit": len(result), "total": 9999 * max(1, len(result))}
+        page = _page(pg)
+        try:
+            data = self._json("/api/v2/search/videoV2", {
+                "key": _text(key), "category_id": 88,
+                "page": page, "pageSize": 20,
+            })
+            result = []
+            for item in self._data_list(data):
+                vod = self._vod(item)
+                if vod:
+                    result.append(vod)
+            return self._dump({
+                "list": result, "page": page, "pagecount": 9999,
+                "limit": len(result), "total": 9999 * max(1, len(result)),
+            })
+        except Exception as exc:
+            self._log_error(exc)
+            return self._dump({"list": [], "page": page, "pagecount": 0,
+                                "limit": 0, "total": 0})
 
     @staticmethod
     def _decode_id(value):
-        raw = str(value or "")
+        raw = _text(value)
         parts = raw.split("$$$")
-        return (parts[0], parts[1], parts[2], parts[3]) if len(parts) >= 4 else (raw, "", "", "1")
+        if len(parts) >= 4:
+            return parts[0], parts[1], parts[2], parts[3]
+        return raw, "", "", "1"
 
     @staticmethod
     def _as_text(value):
         if isinstance(value, list):
-            names = []
+            result = []
             for item in value:
                 if isinstance(item, dict):
-                    names.append(str(item.get("name") or item.get("title") or ""))
+                    result.append(_text(item.get("name") or item.get("title") or ""))
                 elif item:
-                    names.append(str(item))
-            return ",".join(x for x in names if x)
+                    result.append(_text(item))
+            return ",".join(x for x in result if x)
         if isinstance(value, dict):
-            return str(value.get("title") or value.get("name") or "")
-        return str(value or "")
+            return _text(value.get("title") or value.get("name") or "")
+        return _text(value)
 
     def detailContent(self, ids):
-        raw_id = ids[0] if isinstance(ids, (list, tuple)) else ids
+        raw_id = ids[0] if isinstance(ids, (list, tuple)) and ids else ids
         vid, saved_name, saved_pic, tid = self._decode_id(raw_id)
-        if str(tid) == "67":
-            response = self._json("/api/detail", {"vid": vid})
-            node = response.get("data", {}) if isinstance(response, dict) else {}
-            if isinstance(node, list):
-                node = node[0] if node else {}
-            episodes = []
-            for index, ep in enumerate(node.get("playlist") or []):
-                if isinstance(ep, dict) and ep.get("url"):
-                    title = str(ep.get("title") or ("第%d集" % (index + 1)))
-                    episodes.append(title.replace("$", " ") + "$" + str(ep["url"]))
-            sources = [("常规线路", "#".join(episodes))] if episodes else []
-        else:
-            response = self._json("/api/video/detailv2", {"id": vid})
-            node = response.get("data", {}) if isinstance(response, dict) else {}
-            if isinstance(node, list):
-                node = node[0] if node else {}
-            sources = []
-            for group in (node.get("source_list_source") or []) if isinstance(node, dict) else []:
-                if not isinstance(group, dict):
-                    continue
+        try:
+            if str(tid) == "67":
+                response = self._json("/api/detail", {"vid": vid})
+                node = response.get("data") or {}
+                if isinstance(node, list):
+                    node = node[0] if node else {}
                 episodes = []
-                for index, ep in enumerate(group.get("source_list") or []):
-                    if not isinstance(ep, dict) or not ep.get("url"):
+                for index, ep in enumerate(node.get("playlist") or []):
+                    if isinstance(ep, dict) and ep.get("url"):
+                        title = _text(ep.get("title") or ("第%d集" % (index + 1)))
+                        episodes.append(title.replace("$", " ") + "$" + _text(ep["url"]))
+                sources = [("常规线路", "#".join(episodes))] if episodes else []
+            else:
+                response = self._json("/api/video/detailv2", {"id": vid})
+                node = response.get("data") or {}
+                if isinstance(node, list):
+                    node = node[0] if node else {}
+                sources = []
+                groups = node.get("source_list_source") or [] if isinstance(node, dict) else []
+                for group in groups:
+                    if not isinstance(group, dict):
                         continue
-                    url = str(ep["url"])
-                    if url.lower().startswith("ftp"):
-                        url = "tvbox-xg:" + url
-                    title = str(ep.get("source_name") or ("第%d集" % (index + 1)))
-                    episodes.append(title.replace("$", " ") + "$" + url)
-                if episodes:
-                    sources.append((str(group.get("name") or "线路"), "#".join(episodes)))
-        if not isinstance(node, dict) or not node:
-            return {"list": []}
-        vod = {"vod_id": str(raw_id),
-               "vod_name": str(node.get("title") or saved_name or ""),
-               "vod_pic": self._image(node.get("path") or node.get("cover_image") or
-                                      node.get("thumbnail") or saved_pic),
-               "vod_content": str(node.get("description") or ""),
-               "vod_year": self._as_text(node.get("year")),
-               "vod_area": self._as_text(node.get("area")),
-               "vod_actor": self._as_text(node.get("actors")),
-               "vod_director": self._as_text(node.get("directors")),
-               "type_name": self._as_text(node.get("types"))}
-        if sources:
-            vod["vod_play_from"] = "$$$".join(x[0] for x in sources)
-            vod["vod_play_url"] = "$$$".join(x[1] for x in sources)
-        return {"list": [vod]}
+                    episodes = []
+                    for index, ep in enumerate(group.get("source_list") or []):
+                        if not isinstance(ep, dict) or not ep.get("url"):
+                            continue
+                        url = _text(ep["url"])
+                        if url.lower().startswith("ftp"):
+                            url = "tvbox-xg:" + url
+                        title = _text(ep.get("source_name") or ("第%d集" % (index + 1)))
+                        episodes.append(title.replace("$", " ") + "$" + url)
+                    if episodes:
+                        sources.append((_text(group.get("name") or "线路"), "#".join(episodes)))
 
-    def playerContent(self, flag, id, vipFlags=None):
-        url = str(id or "")
+            if not isinstance(node, dict) or not node:
+                return self._dump(self._empty_list())
+            vod = {
+                "vod_id": _text(raw_id),
+                "vod_name": _text(node.get("title") or saved_name),
+                "vod_pic": self._image(node.get("path") or node.get("cover_image") or
+                                       node.get("thumbnail") or saved_pic),
+                "vod_content": _text(node.get("description") or ""),
+                "vod_year": self._as_text(node.get("year")),
+                "vod_area": self._as_text(node.get("area")),
+                "vod_actor": self._as_text(node.get("actors")),
+                "vod_director": self._as_text(node.get("directors")),
+                "type_name": self._as_text(node.get("types")),
+            }
+            if sources:
+                vod["vod_play_from"] = "$$$".join(x[0] for x in sources)
+                vod["vod_play_url"] = "$$$".join(x[1] for x in sources)
+            return self._dump({"list": [vod]})
+        except Exception as exc:
+            self._log_error(exc)
+            return self._dump(self._empty_list())
+
+    def playerContent(self, flag, id, vipFlags):
+        url = _text(id)
         if url.startswith("tvbox-xg:"):
-            return {"parse": 0, "playUrl": "", "url": url, "header": {"User-Agent": UA}}
-        if url.startswith(("http://", "https://")):
-            return {"parse": 0, "playUrl": "", "url": url, "header": {"User-Agent": UA}}
-        return {"parse": 1, "playUrl": "", "url": url, "header": {"User-Agent": UA}}
+            result = {"parse": 0, "playUrl": "", "url": url,
+                      "header": {"User-Agent": UA}}
+        elif url.startswith(("http://", "https://")):
+            result = {"parse": 0, "playUrl": "", "url": url,
+                      "header": {"User-Agent": UA}}
+        else:
+            result = {"parse": 1, "playUrl": "", "url": url,
+                      "header": {"User-Agent": UA}}
+        return self._dump(result)
 
     def localProxy(self, param):
         return [404, "text/plain", "not supported"]
