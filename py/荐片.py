@@ -4,8 +4,9 @@ import json
 import random
 import string
 from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
-from base.spider import Spider as BaseSpider
+# 不继承宿主抽象 Spider，避免部分蜜蜂/PeekPili 版本实例化时报抽象类错误。
 
 DNS_URL = "https://dns.alidns.com/resolve?name=swrdsfeiujo25sw.cc&type=TXT"
 UA = ("Mozilla/5.0 (Linux; Android 7.1.2; V2049A Build/UP1A.231005.007; wv) "
@@ -26,17 +27,13 @@ SHORT_CATEGORIES = [("0", "全部"), ("1", "言情"), ("2", "爱情"), ("3", "�
                     ("8", "总裁"), ("9", "家庭"), ("10", "悬疑"), ("11", "其他")]
 
 
-class Spider(BaseSpider):
+class Spider(object):
     def __init__(self):
-        try:
-            super().__init__()
-        except Exception:
-            pass
         self.host, self.image_host, self.extend = "", "", ""
 
     def init(self, extend=""):
+        # 初始化阶段不发网络请求，避免 DNS 超时导致宿主判定加载失败。
         self.extend = extend or ""
-        self._init_hosts()
         return None
 
     def getName(self):
@@ -55,27 +52,26 @@ class Spider(BaseSpider):
         return "".join(random.choice(alphabet) for _ in range(6))
 
     def _request_raw(self, url, timeout=10):
-        net = getattr(self, "net", None)
-        if net is None or not hasattr(net, "req"):
-            raise RuntimeError("宿主 NetAdapter 不可用")
         headers = {"User-Agent": UA, "Accept": "application/json, text/plain, */*"}
-        try:
-            response = net.req(url, {"method": "GET", "headers": headers,
-                                     "timeout": timeout, "callTimeout": timeout + 2})
-        except TypeError:
-            response = net.req(url, {"headers": headers, "timeout": timeout})
-        if not isinstance(response, dict):
-            raise RuntimeError("网络模块返回格式异常")
-        if response.get("error"):
-            raise RuntimeError(str(response.get("error")))
-        code = response.get("code")
-        if code is not None:
+        net = getattr(self, "net", None)
+        if net is not None and hasattr(net, "req"):
             try:
-                if int(code) >= 400:
-                    raise RuntimeError("HTTP " + str(code))
-            except (ValueError, TypeError):
-                pass
-        raw = response.get("content", "")
+                response = net.req(url, {"method": "GET", "headers": headers,
+                                         "timeout": timeout, "callTimeout": timeout + 2})
+            except TypeError:
+                response = net.req(url, {"headers": headers, "timeout": timeout})
+            if not isinstance(response, dict):
+                raise RuntimeError("网络模块返回格式异常")
+            if response.get("error"):
+                raise RuntimeError(str(response.get("error")))
+            code = response.get("code")
+            if code is not None and int(code) >= 400:
+                raise RuntimeError("HTTP " + str(code))
+            raw = response.get("content", "")
+        else:
+            request = Request(url, headers=headers)
+            with urlopen(request, timeout=timeout) as response:
+                raw = response.read()
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8", "replace")
         if isinstance(raw, (dict, list)):
