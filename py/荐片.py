@@ -6,7 +6,30 @@ import string
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-# 不继承宿主抽象 Spider，避免部分蜜蜂/PeekPili 版本实例化时报抽象类错误。
+try:
+    from base.spider import Spider as BaseSpider
+except Exception:
+    class BaseSpider(object):
+        def __init__(self):
+            self.net = None
+
+        def init(self, extend=""):
+            return None
+
+        def destroy(self):
+            return None
+
+        def isVideoFormat(self, url):
+            return False
+
+        def manualVideoCheck(self):
+            return False
+
+        def action(self, action):
+            return {}
+
+        def localProxy(self, param):
+            return [404, "text/plain", ""]
 
 DNS_URL = "https://dns.alidns.com/resolve?name=swrdsfeiujo25sw.cc&type=TXT"
 UA = ("Mozilla/5.0 (Linux; Android 7.1.2; V2049A Build/UP1A.231005.007; wv) "
@@ -27,14 +50,36 @@ SHORT_CATEGORIES = [("0", "全部"), ("1", "言情"), ("2", "爱情"), ("3", "�
                     ("8", "总裁"), ("9", "家庭"), ("10", "悬疑"), ("11", "其他")]
 
 
-class Spider(object):
+class Spider(BaseSpider):
     def __init__(self):
+        try:
+            super(Spider, self).__init__()
+        except Exception:
+            pass
         self.host, self.image_host, self.extend = "", "", ""
 
     def init(self, extend=""):
         # 初始化阶段不发网络请求，避免 DNS 超时导致宿主判定加载失败。
-        self.extend = extend or ""
+        if isinstance(extend, dict):
+            self.extend = extend
+        elif isinstance(extend, str) and extend.strip():
+            try:
+                self.extend = json.loads(extend)
+            except Exception:
+                self.extend = extend
+        else:
+            self.extend = {}
         return None
+
+    def getDependence(self):
+        return ""
+
+    def destroy(self):
+        self.host, self.image_host = "", ""
+        return None
+
+    def action(self, action):
+        return {}
 
     def getName(self):
         return "荐片"
@@ -55,18 +100,19 @@ class Spider(object):
         headers = {"User-Agent": UA, "Accept": "application/json, text/plain, */*"}
         net = getattr(self, "net", None)
         if net is not None and hasattr(net, "req"):
-            try:
-                response = net.req(url, {"method": "GET", "headers": headers,
-                                         "timeout": timeout, "callTimeout": timeout + 2})
-            except TypeError:
-                response = net.req(url, {"headers": headers, "timeout": timeout})
+            response = net.req(url, {"headers": headers,
+                                     "timeout": timeout * 1000,
+                                     "callTimeout": (timeout + 2) * 1000})
             if not isinstance(response, dict):
                 raise RuntimeError("网络模块返回格式异常")
             if response.get("error"):
                 raise RuntimeError(str(response.get("error")))
             code = response.get("code")
-            if code is not None and int(code) >= 400:
-                raise RuntimeError("HTTP " + str(code))
+            try:
+                if code is not None and int(code) >= 400:
+                    raise RuntimeError("HTTP " + str(code))
+            except (TypeError, ValueError):
+                pass
             raw = response.get("content", "")
         else:
             request = Request(url, headers=headers)
