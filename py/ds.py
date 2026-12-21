@@ -1,15 +1,3 @@
-# coding=utf-8
-"""毒舌电影 www.dushe05.com - FongMi / 影视仓 / OK影视 Python Spider
-
-原 m.xnhrsb.com (dsshiyi 路由) 已失效，已切换至新站：
-  分类: /channel/{id}.html
-  筛选: /show/{tid}-{class}-{area}---{sort}-{page}.html
-  详情: /detail/{id}.html
-  播放: /play/{id}-{sid}-{nid}.html  （页内 playSource.src 直链 m3u8）
-  搜索: /search?k=关键词
-
-契约：返回 dict；域名从 init(extend) 取。
-"""
 import gzip
 import html
 import json
