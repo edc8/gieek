@@ -63,10 +63,10 @@
   ],
   "sites": [
     {
-      "key": "YK独播JS",
-      "name": "✈️YK丨影视独播丨JS",
+      "key": "独播库",
+      "name": "✈️YK丨独播库丨PY",
       "type": 3,
-      "api": "https://mpimg.cn/down.php/fbe5493683cbef26437721513d495d7d.js",
+      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E7%8B%AC%E6%92%AD%E5%BA%93.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
