@@ -181,6 +181,24 @@
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
+    },
+    {
+      "key": "大米星球",
+      "name": "✈️YK┃大米星球┃资源",
+      "type": 3,
+      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E5%A4%A7%E7%B1%B3%E6%98%9F%E7%90%83.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "飞流视频",
+      "name": "✈️YK┃飞流视频┃资源",
+      "type": 3,
+      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E9%A3%9E%E6%B5%81%E8%A7%86%E9%A2%91.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
     }
   ],
   "flags": [
