@@ -228,15 +228,6 @@
       "filterable": 1
     },
     {
-      "key": "泥巴影院",
-      "name": "✈️YK┃泥巴影院┃资源",
-      "type": 3,
-      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E6%B3%A5%E5%B7%B4%E5%BD%B1%E9%99%A2.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
       "key": "白羊影院",
       "name": "✈️YK┃白羊影院┃资源",
       "type": 3,
