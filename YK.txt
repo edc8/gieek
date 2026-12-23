@@ -237,15 +237,6 @@
       "filterable": 1
     },
     {
-      "key": "蛋蛋赞影院",
-      "name": "✈️YK┃蛋蛋赞影院┃资源",
-      "type": 3,
-      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E8%9B%8B%E8%9B%8B%E8%B5%9E%E5%BD%B1%E9%99%A2.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
       "key": "雪糕TV",
       "name": "✈️YK┃雪糕TV┃资源",
       "type": 3,
