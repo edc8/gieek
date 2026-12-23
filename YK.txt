@@ -228,15 +228,6 @@
       "filterable": 1
     },
     {
-      "key": "白羊影院",
-      "name": "✈️YK┃白羊影院┃资源",
-      "type": 3,
-      "api": "https://v4.gh-proxy.org/https://raw.githubusercontent.com/edc8/gieek/main/py/%E7%99%BD%E7%BE%8A%E5%BD%B1%E9%99%A2.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
       "key": "看看鸭",
       "name": "✈️YK┃看看鸭┃资源",
       "type": 3,
