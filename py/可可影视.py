@@ -5,7 +5,7 @@
 """
 from base.spider import Spider as BaseSpider
 import re
-from urllib.parse import quote
+from html import unescape
 
 
 class Spider(BaseSpider):
@@ -60,12 +60,68 @@ class Spider(BaseSpider):
             return str(content)
         return str(r or "")
 
+    def _quote(self, value):
+        """不依赖 urllib 的 UTF-8 URL 参数编码。"""
+        safe = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
+        return "".join(chr(b) if b in safe else "%%%02X" % b for b in str(value or "").encode("utf-8"))
+
     def _abs(self, path):
-        if not path:
+        """把站点返回的图片路径转换成绝对地址。"""
+        path = unescape((path or "").strip()).replace("\\/", "/")
+        if not path or path.startswith(("data:", "javascript:")):
             return ""
-        if path.startswith("http"):
+        if path.startswith("//"):
+            return "https:" + path
+        if re.match(r"^https?://", path, re.I):
             return path
-        return self.host + path
+        if path.startswith("/"):
+            return self.host.rstrip("/") + path
+        return self.host.rstrip("/") + "/" + path.lstrip("./")
+
+    def _valid_pic(self, value):
+        value = self._abs(value)
+        if not value or not re.match(r"^https?://", value, re.I):
+            return ""
+        low = value.lower()
+        # kkys 页面会先显示 logo_placeholder_vertical.png 占位图。
+        if any(x in low for x in ("placeholder", "loading.", "blank.", "default.jpg", "no-picture", "nopic")):
+            return ""
+        return value
+
+    def _image_url(self, block):
+        """优先读取真实懒加载海报，排除页面 Logo 占位图。"""
+        if not block:
+            return ""
+        tags = re.findall(r"<img\b[^>]*>", block, re.I | re.S)
+        lazy_keys = ("data-original", "data-src", "data-lazy-src", "data-echo",
+                     "data-url", "data-img", "data-srcset", "srcset")
+        # 全部懒加载字段优先于 src，避免首个页面 Logo 抢先命中。
+        for keys in (lazy_keys, ("src",)):
+            for tag in tags:
+                attrs = {}
+                for key, value in re.findall(r"([\w:-]+)\s*=\s*[\"']([^\"']*)[\"']", tag, re.I | re.S):
+                    attrs[key.lower()] = value.strip()
+                for key in keys:
+                    value = attrs.get(key, "")
+                    if not value:
+                        continue
+                    if key in ("srcset", "data-srcset"):
+                        value = value.split(",", 1)[0].strip().split()[0]
+                    pic = self._valid_pic(value)
+                    if pic:
+                        return pic
+
+        # 兼容少数以 CSS background-image 放置封面的模板。
+        for value in re.findall(r"background(?:-image)?\s*:\s*url\([\"']?(.*?)[\"']?\)", block, re.I | re.S):
+            pic = self._valid_pic(value)
+            if pic:
+                return pic
+
+        # 详情页 Open Graph 图片兜底。
+        m = re.search(r"<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)", block, re.I | re.S)
+        if m:
+            return self._valid_pic(m.group(1))
+        return ""
 
     # ------------------------------------------------------------------ #
     def homeContent(self, filter):
@@ -100,7 +156,7 @@ class Spider(BaseSpider):
 
     def searchContent(self, key, quick, pg="1"):
         # 搜索结果前端异步加载，静态页常为空；仍尝试
-        url = "%s/search?os=pc&k=%s" % (self.host, quote(key or ""))
+        url = "%s/search?os=pc&k=%s" % (self.host, self._quote(key or ""))
         html = self._html(url)
         data = self._parse_list(html, pg or "1")
         # 若空，不伪装成功
@@ -124,11 +180,7 @@ class Spider(BaseSpider):
             if m:
                 name = m.group(1).strip()
 
-            pic = ""
-            for p in re.findall(r'data-original="([^"]+)"', html or ""):
-                if "/vod1/" in p or "cover" in p:
-                    pic = self._abs(p)
-                    break
+            pic = self._image_url(html or "")
 
             remarks = ""
             m = re.search(r'class="detail-tags[^"]*">([\s\S]*?)</div>', html or "")
@@ -223,11 +275,7 @@ class Spider(BaseSpider):
                     break
             if not name:
                 continue
-            pic = ""
-            for p in re.findall(r'data-original="([^"]+)"', block):
-                if "/vod1/" in p:
-                    pic = self._abs(p)
-                    break
+            pic = self._image_url(block)
             remarks = ""
             rm = re.search(r'v-item-bottom">\s*<span>\s*([^<]+)', block)
             if rm:
