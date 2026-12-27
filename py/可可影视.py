@@ -6,6 +6,7 @@
 from base.spider import Spider as BaseSpider
 import re
 from html import unescape
+from urllib.parse import urlparse
 
 
 class Spider(BaseSpider):
@@ -20,6 +21,32 @@ class Spider(BaseSpider):
             "Referer": self.host + "/",
             "Accept-Language": "zh-CN,zh;q=0.9",
         }
+
+        # 可可影视的海报与网页主站分离，图片路径需要交给图床域名。
+        # 优先使用已公开实现中记录的图床 IP，随后尝试站点动态下发的域名。
+        self.image_hosts = [
+            "https://103.39.111.180:51050",
+            "https://103.39.111.184:51050",
+        ]
+        self._load_image_hosts()
+
+    def _load_image_hosts(self):
+        """读取站点图床配置脚本；失败时保留备用图床。"""
+        js_url = "https://vf.esadj.com/vod_pc_static_kkdy/js/rdul.js"
+        js = self._html(js_url)
+        if not js:
+            return
+        found = re.findall(r"[\"'](https?://[^\"']+)[\"']", js, re.I)
+        dynamic = []
+        for host in found:
+            host = host.rstrip("/")
+            if "vres." in host.lower() or ":51050" in host:
+                if host not in dynamic:
+                    dynamic.append(host)
+        # 保留静态备用地址，动态地址追加在后面，避免把失效域名放首位。
+        for host in dynamic:
+            if host not in self.image_hosts:
+                self.image_hosts.append(host)
 
     # ------------------------------------------------------------------ #
     def _html(self, url):
@@ -88,6 +115,34 @@ class Spider(BaseSpider):
             return ""
         return value
 
+    def _pic_url(self, value):
+        """把站点返回的海报路径改写到独立图床，而不是主站域名。"""
+        value = unescape((value or "").strip()).replace("\\/", "/")
+        if not value or "logo_placeholder" in value.lower():
+            return ""
+        if value.startswith("//"):
+            value = "https:" + value
+
+        parsed = urlparse(value)
+        if parsed.scheme in ("http", "https"):
+            host = (parsed.hostname or "").lower()
+            # 图床源地址也统一按路径重新选用图床候选项。
+            if "vres." not in host and parsed.port != 51050:
+                return self._valid_pic(value)
+            path = parsed.path or ""
+            query = ("?" + parsed.query) if parsed.query else ""
+        else:
+            path = parsed.path or value
+            query = ("?" + parsed.query) if parsed.query else ""
+
+        if not path:
+            return ""
+        for image_host in getattr(self, "image_hosts", []):
+            if image_host:
+                return image_host.rstrip("/") + path + query
+        # 图床配置全部不可用时保留主站路径，至少不返回空值。
+        return self._abs(path) + query
+
     def _image_url(self, block):
         """优先读取真实懒加载海报，排除页面 Logo 占位图。"""
         if not block:
@@ -107,20 +162,20 @@ class Spider(BaseSpider):
                         continue
                     if key in ("srcset", "data-srcset"):
                         value = value.split(",", 1)[0].strip().split()[0]
-                    pic = self._valid_pic(value)
+                    pic = self._pic_url(value)
                     if pic:
                         return pic
 
         # 兼容少数以 CSS background-image 放置封面的模板。
         for value in re.findall(r"background(?:-image)?\s*:\s*url\([\"']?(.*?)[\"']?\)", block, re.I | re.S):
-            pic = self._valid_pic(value)
+            pic = self._pic_url(value)
             if pic:
                 return pic
 
         # 详情页 Open Graph 图片兜底。
         m = re.search(r"<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)", block, re.I | re.S)
         if m:
-            return self._valid_pic(m.group(1))
+            return self._pic_url(m.group(1))
         return ""
 
     # ------------------------------------------------------------------ #
@@ -180,7 +235,14 @@ class Spider(BaseSpider):
             if m:
                 name = m.group(1).strip()
 
-            pic = self._image_url(html or "")
+            detail_pic_block = ""
+            dm = re.search(
+                r"<div[^>]+class=['\"][^'\"]*detail-pic[^'\"]*['\"][^>]*>([\s\S]*?)</div>",
+                html or "", re.I
+            )
+            if dm:
+                detail_pic_block = dm.group(1)
+            pic = self._image_url(detail_pic_block or html or "")
 
             remarks = ""
             m = re.search(r'class="detail-tags[^"]*">([\s\S]*?)</div>', html or "")
