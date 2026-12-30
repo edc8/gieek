@@ -40,7 +40,7 @@ class Spider(_BaseSpider):
     def getName(self):
         return "雪糕TV"
     def __init__(self):
-        self.site = "https://www.xgitv.com"
+        self.site = "https://xgitv.com"
         self.name = "雪糕TV"
         self.header = {
             "User-Agent": "Mozilla/5.0 (Linux; Android 13; SM-S9080) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
