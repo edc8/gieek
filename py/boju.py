@@ -161,7 +161,7 @@ class Spider(_BaseSpider):
         return "播剧网"
 
     def getDependence(self):
-        return ""
+        return []
 
     def init(self, extend=""):
         host = SITE
@@ -371,7 +371,7 @@ class Spider(_BaseSpider):
         return out
 
     # ---------- 列表 ----------
-    def homeContent(self, *args):
+    def homeContent(self, filter=False):
         data = self._get_json("/catalog/home", timeout=10)
         items = []
         if data:
@@ -470,8 +470,8 @@ class Spider(_BaseSpider):
             book[page] = result
         return list(result[0]), result[1]
 
-    def categoryContent(self, *args):
-        args = list(args)
+    def categoryContent(self, tid="", pg=1, filter=False, extend=None):
+        args = [tid, pg, filter, extend]
         tid = str(args[0] or "") if args else ""
         page = _int(args[1], 1) if len(args) > 1 else 1
         ext = self._extend(args[2:])
@@ -506,8 +506,8 @@ class Spider(_BaseSpider):
         }
 
     # ---------- 详情 ----------
-    def detailContent(self, *args):
-        ids = args[0] if args else []
+    def detailContent(self, ids=None):
+        ids = ids if ids is not None else []
         if isinstance(ids, (str, int)):
             ids = [ids]
         if not isinstance(ids, (list, tuple)):
@@ -604,8 +604,8 @@ class Spider(_BaseSpider):
         return {"list": out}
 
     # ---------- 搜索 ----------
-    def searchContent(self, *args):
-        args = list(args)
+    def searchContent(self, key="", quick=False, pg=1):
+        args = [key, quick, pg]
         wd = _txt(args[0]) if args else ""
         page = 1
         if len(args) >= 3:
@@ -634,8 +634,8 @@ class Spider(_BaseSpider):
         }
 
     # ---------- 播放 ----------
-    def playerContent(self, *args):
-        args = list(args)
+    def playerContent(self, flag="", id="", vipFlags=None):
+        args = [flag, id, vipFlags]
         pid = ""
         if len(args) > 1:
             pid = str(args[1] or "")

@@ -38,7 +38,7 @@ except Exception:
         def localProxy(self, param):
             return [404, "text/plain", ""]
         def getDependence(self):
-            return ""
+            return []
         def getName(self):
             return ""
 
@@ -110,7 +110,7 @@ class Spider(BaseSpider):
         return "ok"
 
     def getDependence(self, *args):
-        return ""
+        return []
 
     def isVideoFormat(self, url, *args):
         if not url:

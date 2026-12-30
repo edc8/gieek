@@ -62,6 +62,8 @@ except Exception:
 
 
 class Spider(_BaseSpider):
+    def getName(self):
+        return "凡客TV"
     NAME = "凡客TV"
     HOST = "https://fktv.me"
 

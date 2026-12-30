@@ -37,6 +37,8 @@ except Exception:
 
 
 class Spider(_BaseSpider):
+    def getName(self):
+        return "雪糕TV"
     def __init__(self):
         self.site = "https://www.xgitv.com"
         self.name = "雪糕TV"

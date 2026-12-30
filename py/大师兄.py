@@ -62,6 +62,8 @@ def _b64pad(s):
 
 
 class Spider(BaseSpider):
+    def getDependence(self):
+        return []
     def __init__(self):
         self.base = ROOTS[0]
         self.token = ""

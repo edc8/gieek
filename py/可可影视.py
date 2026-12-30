@@ -10,6 +10,10 @@ from urllib.parse import urlparse
 
 
 class Spider(BaseSpider):
+    def getName(self):
+        return "可可影视"
+    def getDependence(self):
+        return []
     def init(self, extend=""):
         self.host = "https://www.kkys03.com"
         self.headers = {

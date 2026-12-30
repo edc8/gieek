@@ -25,6 +25,8 @@ except ImportError:
 
 
 class Spider(BaseSpider):
+    def getDependence(self):
+        return []
     def __init__(self):
         self.siteUrl = 'https://www.hellorlgzf7sn.com'
         self.signKey = 'cb808529bae6b6be45ecfab29a4889bc'

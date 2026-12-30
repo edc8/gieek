@@ -89,7 +89,7 @@ class Spider(_BaseSpider):
         return "哩哩影视"
 
     def getDependence(self):
-        return ""
+        return []
 
     def init(self, extend=""):
         cfg = {}

@@ -66,6 +66,10 @@ def decode_data(data):
 
 
 class Spider(BaseSpider):
+    def getName(self):
+        return "独播库"
+    def getDependence(self):
+        return []
     def __init__(self):
         super().__init__()
         self.extend = {}

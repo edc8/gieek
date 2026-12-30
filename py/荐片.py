@@ -295,6 +295,10 @@ def _qs(d):
 # -------------------- Spider --------------------
 
 class Spider(Spider):
+    def getName(self):
+        return "荐片"
+    def getDependence(self):
+        return []
 
     def init(self, extend=""):
         self.base = DEFAULT_HOST

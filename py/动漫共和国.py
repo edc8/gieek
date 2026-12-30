@@ -270,6 +270,10 @@ def _dec_payload(text):
 
 
 class Spider(_BaseSpider):
+    def getName(self):
+        return "动漫共和国"
+    def getDependence(self):
+        return []
     """漫国动漫。"""
 
     def __init__(self):
